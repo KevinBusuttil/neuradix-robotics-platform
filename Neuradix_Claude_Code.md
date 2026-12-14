@@ -9,15 +9,44 @@ This file is self-contained. Open Claude Code in the repository root and use the
 
 ## Paste this to begin or resume
 
+Use the [operator instructions](#set-a-spending-limit-before-the-session) to choose the right billing controls. Each prompt uses the [working rules](#working-rules-for-claude-code) and keeps the original acceptance criteria.
+
 ```text
-Use Neuradix_Claude_Code.md in this checkout. Read the working rules, milestone index and relevant milestone section. Read in sections if needed. Reconcile them with the current repository, active branch, PRs, CI and delivery status. Resume unfinished work first. If there is no prior milestone work, start at M01.01. Otherwise choose the earliest unfinished, dependency-ready step within M01–M12. Complete one reviewable change, test it, update the handover and stop. If only external evidence is missing, keep that decision open and take an independent eligible step. Do not skip technical prerequisites or start Gate F. Report the next exact ID.
+Find the heading “Working rules for Claude Code” in Neuradix_Claude_Code.md. Read that section first, including its budget policy. Check delivery status against the repository. Resume unfinished work first. Otherwise take the earliest eligible M01–M12 step. Start at M01.01 if there is no prior milestone work. Read the selected milestone brief, step, checks and decision by heading. Complete one reviewable increment. Protect verification time, record missing evidence and give the next exact ID. Stop there. Defer external sign-off where evidence is missing. Keep Gate F separate.
 ```
 
 To choose a specific task, paste the following example and replace the step ID when needed.
 
 ```text
-Read Neuradix_Claude_Code.md and apply the working rules. Execute only M01.01. Check what already exists, deliver the requested result, verify it and record the next exact ID. Stop there.
+In Neuradix_Claude_Code.md locate the working rules and budget policy by heading. Read those, the matching milestone brief and decision, and M01.01 including its checks. Execute only M01.01. Verify, record the handover and stop.
 ```
+
+## Set a spending limit before the session
+
+These prompts limit the work Claude attempts. Billing controls remain with the operator. Confirm which account will be billed and keep raw usage reports, payment details and credentials out of Git.
+
+### Interactive subscription
+
+- Check `/status` for the active account and `/usage` for the available plan windows before a long change and again at handover. Use `/context` to inspect the conversation size separately.
+- Use `/effort` where supported to match reasoning to the task. Keep a capable model and sufficient reasoning for critical engineering work. Save usage first by narrowing the change and filtering logs.
+- Decide how much of each relevant window this step can use. For example, starting at 60% used with a ten percentage-point allowance, start verification at 67% and stop by 70%. For critical work start verification at 66%. Honour whichever applicable window reaches its boundary first. These numbers are examples for one uninterrupted usage window. Recheck after a reset or concurrent use.
+- Leave paid usage credits off unless approved, or set a separate spending limit in account settings. Keep the same billing source when a subscription reaches its limit. These are manual checkpoints. If Claude cannot see the meter, tell it when to wrap up.
+
+### API and automated runs
+
+- Confirm the intended credentials privately. In print mode a configured `ANTHROPIC_API_KEY` can cause API charges even when a subscription is available. Use a workspace spending limit in the Claude Console for direct API billing, or the corresponding provider control. Keep the overall limit separate from any single invocation.
+- Set one USD allowance for the task across attempts. Before each run subtract spend so far and a safety margin. Stop if the remainder is unknown or exhausted. A USD 10 task with USD 3 already spent and USD 2 held back leaves at most USD 5 for the next run. Choose your actual amounts before running the example.
+- For an authorised run, replace the example amount and step. Check support with `claude --help` and preserve normal tool permissions.
+
+```bash
+claude -p --max-budget-usd 5.00 --output-format json "In Neuradix_Claude_Code.md read the working rules and the milestone brief, decision and M01.01 by heading. Apply the usage policy. Complete only that step, verify it and leave a handover."
+```
+
+`--max-budget-usd` applies only to print mode. It uses a client estimate, can overshoot and can interrupt work before a final reply. A resume starts a fresh cap. The JSON `total_cost_usd` can include earlier runs of the conversation. For the same resumed conversation count the increase since its last reported total. For a fresh conversation count its full estimate. Reconcile with provider billing. If a run is interrupted, inspect the diff, progress record and actual spend before resuming. Never automatically restart a capped run.
+
+Use the first three to five comparable tasks to calibrate allowances against **verified changes**. Include failed attempts, review fixes and repeated checks. Keep separate figures for subscription usage, API dollars and GitHub Actions minutes.
+
+[Claude Code costs and limits](https://code.claude.com/docs/en/costs) · [Authentication](https://code.claude.com/docs/en/authentication) · [CLI reference](https://code.claude.com/docs/en/cli-reference) · [Automated runs](https://code.claude.com/docs/en/headless)
 
 ## How the sequence works
 
@@ -87,7 +116,16 @@ Next  Resume M04.07 with the approved bench results. Do not count fixtures as ha
 
 # Working rules for Claude Code
 
-Work in https://github.com/KevinBusuttil/neuradix-robotics-platform.git as the engineer responsible for this change. Execute the chosen step now. For engineering work deliver working code and tests. For a decision, trial or business step deliver the named record, evidence, analysis or handover. A plan alone is insufficient.
+Work in https://github.com/KevinBusuttil/neuradix-robotics-platform.git as the engineer responsible for this change. Execute the chosen step now. For engineering work deliver working code and tests. For a decision, trial or business step deliver the named record, evidence, analysis or handover. A plan alone is insufficient. Apply the usage policy to every milestone, individual step and continuation.
+
+## Budget each change and protect verification
+
+1. **Set scope first.** State the step ID, risk, intended change and required checks in one short line. Use the operator’s allowance when supplied. Never guess a quota, infer dollars from context size, enable paid credits, switch billing or start another Claude run to get around a limit. If no meter is available to you, use one small change and the checkpoints below. Ask for a decision only when a real spending or scope decision is needed.
+2. **Reserve capacity.** Reserve at least 30% of this step’s allowance for verification, review and handover. Raise that to 40% for high-risk changes. These are starting targets. If the required checks will need more, shrink the implementation earlier. Check the remaining allowance when visible before editing, before broadening scope and after a failed test. Once in the reserve, verify the existing change and prepare the handover. Start no new feature.
+3. **Read selectively.** Locate headings first. Read these working rules through the next horizontal rule, the current status entry, the milestone brief and decision, and the active step including its checks. Follow referenced requirements, callers and failure paths as needed. Expand the search for shared interfaces or uncertainty. Avoid reloading the full guide, specifications, unrelated PRs and successful logs. Use a single session by default. Avoid parallel agents unless a specific benefit justifies the extra usage.
+4. **Match effort to risk.** Use normal reasoning for well-scoped work. Treat changes to authority, timing, wire formats, concurrency, persistent state, physical devices, recovery or releases as high risk. Preserve deeper reasoning and independent review. Check relevant failure modes and interactions beyond the immediate edit. Never reduce reasoning solely to squeeze critical work into a shrinking allowance.
+5. **Avoid repeated work.** Run focused regressions during edits. Preserve full logs privately, check exit codes and test counts, and inspect failure excerpts. After two attempts with the same failure and no new evidence, change the diagnostic approach or pause with the smallest reproducer. Preserve required repeat trials. Avoid speculative pushes and duplicate CI reruns. Rerun after relevant changes, stale results or suspected flakiness.
+6. **Protect the result.** All checks under “Verify and hand over” and all gate criteria remain mandatory where applicable. Run the full required checks on the final revision before declaring readiness. Never weaken a test, increase a tolerance, remove a failure or substitute simulation for required hardware to fit a budget. If the budget runs out before verification is complete, mark the step **PARTIAL**. Mark unexecuted checks **NOT RUN**, preserve the diff and state the exact next check. No readiness, merge or release claim follows.
 
 ## Recover current state
 
@@ -112,8 +150,8 @@ Use isolated fixtures by default. Flashing, physical trials and fault injection 
 1. Reproduce the gap. Test success, refusal, boundaries and recovery. Inspect the final diff and run git diff --check. Validate links and examples for documentation. For Rust run focused tests, cargo fmt --all --check, cargo clippy --locked --workspace --all-targets -- -D warnings, cargo test --locked --workspace and cargo doc --locked --workspace --no-deps where available. Check that filtered tests actually ran. Use the current .github/workflows/rust.yml for required flags, timeouts, no_std, AVR, MCU, Python, memory, interoperability and release sweeps as applicable.
 2. Record PASS, FAIL or NOT RUN per check with command, tested source or tree, environment, tool/firmware and deployment identities, workload, expected and actual results, log or artefact reference and reviewer where applicable. A mock, cross-build or unavailable test cannot establish physical readiness. Never invent results, clients, signatures, reviews or approvals.
 3. For missing inputs, complete the independent work within this change. Identify the exact missing evidence, who must supply it and the rerun procedure. Keep affected acceptance open. Avoid repeating a completed dry run. Other independent work may proceed only if its prerequisites hold.
-4. Update tests, relevant docs, capability claims and the progress record. Record ID, implementation and integration state, evidence, owner and next ID. No self-referential commit hashes or status-only commits to record a hash. Recheck actual merged code and CI next session.
-5. Report files changed, branch, commit or PR, test results, open risks, milestone outcome and one copy-ready continuation using the exact next ID. Distinguish built, in review, integrated, evidence pending and independently accepted. If already verified, report that without an empty change. Stop after one increment.
+4. Update tests, relevant docs, capability claims and the progress record. Record ID, implementation and integration state, evidence, owner and next ID. No self-referential commit hashes or status-only commits to record a hash. Recheck actual merged code and CI next session. Save a short checkpoint before a costly run when time or usage is tight. Keep private usage figures outside the repository.
+5. Report files changed, branch, commit or PR, test results, open risks, milestone outcome and one copy-ready continuation using the exact next ID. Include the remaining verification work and reason for any budget stop. Distinguish built, in review, integrated, evidence pending and independently accepted. If already verified, report that without an empty change. Stop after one increment.
 
 ---
 
@@ -124,7 +162,7 @@ Use isolated fixtures by default. Flashing, physical trials and fault injection 
 **Prompt for M01**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M01 section. Check current progress and execute one unfinished, dependency-ready step within M01. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M01 brief, decision and current status to select one unfinished, eligible step within M01. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Define a customer problem for Busuttil Technologies, propose one physical reference system and specify how to decide whether a pilot is worthwhile. This is a product and evidence assignment. Leave runtime behaviour unchanged.
@@ -186,7 +224,7 @@ After the milestone review, the next milestone is M02 • Complete the foundatio
 **Prompt for M02**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M02 section. Check current progress and execute one unfinished, dependency-ready step within M02. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M02 brief, decision and current status to select one unfinished, eligible step within M02. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Resolve the remaining software risks behind Gate A, one verified change at a time. Preserve integrated code. Separate the software review from physical and cross-package evidence still owed.
@@ -398,7 +436,7 @@ After the milestone review, the next milestone is M03 • Compile and execute on
 **Prompt for M03**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M03 section. Check current progress and execute one unfinished, dependency-ready step within M03. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M03 brief, decision and current status to select one unfinished, eligible step within M03. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Make one versioned project the source for Edge execution, generated board inputs and simulated devices. Deliver an executable demonstration using instrumented adapters and a genuine delayed feedback path.
@@ -497,7 +535,7 @@ After the milestone review, the next milestone is M04 • Operate two physical b
 **Prompt for M04**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M04 section. Check current progress and execute one unfinished, dependency-ready step within M04. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M04 brief, decision and current status to select one unfinished, eligible step within M04. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Run the same project on an actual Arduino Uno R3 and the chosen 32-bit board with Edge. Demonstrate what the devices do when the link, clock or gateway fails. Build the test path before any live trial.
@@ -629,7 +667,7 @@ After the milestone review, the next milestone is M05 • Deliver independent re
 **Prompt for M05**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M05 section. Check current progress and execute one unfinished, dependency-ready step within M05. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M05 brief, decision and current status to select one unfinished, eligible step within M05. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Implement the approved November simulation decision. Run the actual reference project without Gazebo libraries, services, processes or an installed distribution. Neuradix owns the project, clock, device bindings, scenario control and evidence.
@@ -727,7 +765,7 @@ After the milestone review, the next milestone is M06 • Integrate graphical St
 **Prompt for M06**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M06 section. Check current progress and execute one unfinished, dependency-ready step within M06. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M06 brief, decision and current status to select one unfinished, eligible step within M06. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Deliver a local engineering interface that opens, edits, validates, simulates, builds, deploys and diagnoses the same project as the CLI. Keep control and permissions in shared Rust services.
@@ -816,7 +854,7 @@ After the milestone review, the next milestone is M07 • Qualify the integrated
 **Prompt for M07**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M07 section. Check current progress and execute one unfinished, dependency-ready step within M07. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M07 brief, decision and current status to select one unfinished, eligible step within M07. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Demonstrate the same reference system in software simulation, hardware in the loop and the physical rig. Give an independent engineer a recorded incident and prove the modified controller actually ran.
@@ -906,7 +944,7 @@ After the milestone review, the next milestone is M08 • Run scenarios locally 
 **Prompt for M08**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M08 section. Check current progress and execute one unfinished, dependency-ready step within M08. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M08 brief, decision and current status to select one unfinished, eligible step within M08. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Run a pinned scenario locally and on two distinct worker servers. Recover after loss, keep results trustworthy and preserve local operation while the site is disconnected. Limit claims to the tested deployment.
@@ -1002,7 +1040,7 @@ After the milestone review, the next milestone is M09 • Package a release cand
 **Prompt for M09**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M09 section. Check current progress and execute one unfinished, dependency-ready step within M09. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M09 brief, decision and current status to select one unfinished, eligible step within M09. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Prepare a versioned offline Linux distribution for the declared host, boards, simulator and ROS 2 bridge. Package it for a clean external installation without relying on the developer’s checkout.
@@ -1090,7 +1128,7 @@ After the milestone review, the next milestone is M10 • Run paid pilots and me
 **Prompt for M10**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M10 section. Check current progress and execute one unfinished, dependency-ready step within M10. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M10 brief, decision and current status to select one unfinished, eligible step within M10. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Determine whether a customer can install the candidate, diagnose a recurring fault, come back for another task and justify paying for ongoing support. Separate pilot preparation, execution and purchase evidence.
@@ -1161,7 +1199,7 @@ After the milestone review, the next milestone is M11 • Qualify version 1.0 ag
 **Prompt for M11**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M11 section. Check current progress and execute one unfinished, dependency-ready step within M11. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M11 brief, decision and current status to select one unfinished, eligible step within M11. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Evaluate the exact candidate against the repository’s entire acceptance catalogue. Find and fix release blockers one at a time. Prepare the Gate E decision for independent human review.
@@ -1240,7 +1278,7 @@ After the milestone review, the next milestone is M12 • Launch and hand over t
 **Prompt for M12**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the M12 section. Check current progress and execute one unfinished, dependency-ready step within M12. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. Use the M12 brief, decision and current status to select one unfinished, eligible step within M12. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Prepare the supported distribution of Neuradix Robotics Platform, complete the first customer onboarding and transfer ongoing responsibility to named owners. Separate release readiness from actual publication and paid support.
@@ -1312,7 +1350,7 @@ End the core sequence at M12.04. Await a separate decision for an extension.
 **Prompt for F01**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F01 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F01. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F01 brief, decision and current status to select one unfinished, eligible step within F01. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Qualify redundancy and isolation for one named topology. Establish a separate support and test budget.
@@ -1365,7 +1403,7 @@ Finish with this pack’s review. No other extension is automatically authorised
 **Prompt for F02**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F02 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F02. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F02 brief, decision and current status to select one unfinished, eligible step within F02. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Deliver staged software distribution and recovery for one selected industrial fleet.
@@ -1418,7 +1456,7 @@ Finish with this pack’s review. No other extension is automatically authorised
 **Prompt for F03**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F03 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F03. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F03 brief, decision and current status to select one unfinished, eligible step within F03. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Select one new industrial interface or board family. For Neuradix Manufacturing, start with one named machine or cell interface and an approved task.
@@ -1471,7 +1509,7 @@ Finish with this pack’s review. No other extension is automatically authorised
 **Prompt for F04**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F04 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F04. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F04 brief, decision and current status to select one unfinished, eligible step within F04. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Extend the shared simulator for one approved civil research or industrial use case. An instrumented laboratory water tank is a suitable proposal if marine work is selected.
@@ -1525,7 +1563,7 @@ Finish with this pack’s review. No other extension is automatically authorised
 **Prompt for F05**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F05 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F05. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F05 brief, decision and current status to select one unfinished, eligible step within F05. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Choose one opt-in analysis use case, such as explaining equipment faults from past incidents. Keep conventional control fully usable offline with AI disabled.
@@ -1578,7 +1616,7 @@ Finish with this pack’s review. No other extension is automatically authorised
 **Prompt for F06**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F06 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F06. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F06 brief, decision and current status to select one unfinished, eligible step within F06. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Evaluate one supervised indoor logistics scenario using two simulated material carts first.
@@ -1631,7 +1669,7 @@ Finish with this pack’s review. No other extension is automatically authorised
 **Prompt for F07**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F07 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F07. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F07 brief, decision and current status to select one unfinished, eligible step within F07. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Provide a read-only headset inspection workflow first, using existing Studio services and one named headset.
@@ -1684,7 +1722,7 @@ Finish with this pack’s review. No other extension is automatically authorised
 **Prompt for F08**
 
 ```text
-Read Neuradix_Claude_Code.md. Apply the working rules and the F08 section. I selected this optional pack separately. Check current progress and execute one unfinished, dependency-ready step within F08. Verify the result, record any missing evidence, give the next exact step ID and stop.
+In Neuradix_Claude_Code.md find the working rules by heading and apply the budget policy. I selected this optional pack separately. Use the F08 brief, decision and current status to select one unfinished, eligible step within F08. Read its instructions and checks. Implement one increment, verify it, record any missing evidence, give the next exact ID and stop.
 ```
 
 Prepare a feasibility and evidence study for a named civil scientific payload. Restrict this assignment to documentation, scope and assurance planning.
