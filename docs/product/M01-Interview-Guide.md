@@ -51,23 +51,30 @@ Proceed when all of these hold, and record any that are unknown:
 10. What records exist for such incidents: service tickets, alarm logs, controller traces, drive
     data or maintenance records? How long are they kept?
 11. Where do event timestamps come from: the sensor, an input card, the controller scan or a server?
-    Which clock sets them?
+    Which clock sets them, at what resolution, and is the timestamp taken before or after the input
+    filter?
 12. What input filter times, scan or poll periods and network cycle times apply on these machines?
+    Do the filter settings differ between the two sensors?
 13. Is belt motion measured independently of the drive motor, for example with an encoder on an
-    idler or a measuring wheel?
+    idler or a measuring wheel? Is its count latched at the sensor edge, or read in the controller
+    scan? Is the drive roller speed measured, or only commanded? Is there a later detection point,
+    such as a third sensor or the next station?
 14. Could you share anonymised records for a few incidents under a confidentiality agreement?
 
 ### D. Frequency and cost (10 minutes)
 
 Fill the [blank baseline](M01-Baseline-Measurement-Sheet.md#blank-baseline) privately during this
-section. For each figure, ask how the person knows it and record the confidence.
+section. For each figure, ask how the person knows it and record the confidence. Do not ask for
+rates, prices or margins here; collect rows 9, 10, 12 and 14 to 21 afterwards from records.
 
 15. How often does this fault class occur across the machines in service?
-16. For a typical incident, how many hours go to remote diagnosis, on-site work and travel?
-17. How many incidents need more than one visit?
+16. For a typical incident, how many hours go to remote diagnosis, on-site diagnosis, repair and
+    travel?
+17. How many incidents need a visit at all, and how many need more than one?
 18. Who pays for the visits: warranty, a service contract or billed time? Are any penalties passed
     to you?
-19. How long is the customer's line down or degraded, and does the customer report the cost?
+19. How long is the customer's line down or degraded? Is the lost output made up later? Does the
+    customer report the cost?
 
 ### E. Decisions and alternatives (5 minutes)
 
@@ -92,10 +99,12 @@ Complete this record in private storage within one working day.
 | Organisation type and role | Machine builder or integrator; role title, without a name |
 | Consent | Notes, recording and evidence sharing: agreed or refused |
 | Screening result | Each criterion: met, not met or unknown |
+| Recurring fault class | The fault class, how often it recurs and the evidence for that |
 | Incident account | The last incident, in the interviewee's words where possible |
 | Baseline fields | Row numbers filled, with evidence reference and confidence |
 | Evidence offered or received | Private evidence references, such as `EV-nnn` |
 | Buyer and budget holder | Role, and whether confirmed or assumed |
+| Operator | Role of the engineer who runs the machine and supplies evidence, and of anyone who would operate it during a pilot; confirmed or assumed |
 | Commitment signals | See below |
 | Disqualifying findings | Against the uneconomic findings in the baseline sheet |
 | Next step and owner | Agreed action and date |
