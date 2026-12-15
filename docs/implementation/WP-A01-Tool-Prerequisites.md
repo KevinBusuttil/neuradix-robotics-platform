@@ -6,7 +6,8 @@
 partial until the independent Platform-lead review of M02.01 and M02.02 is done. The
 follow-ups M02.02a, M02.02b and M02.02c below are fixed. Gate A stays open. M02.04 added the
 device-vector tests to the C++, AVR and MCU rows, its independent Python check to the Python row,
-and two ignored tests, one AVR and one MCU; it is in review, not integrated (see the [delivery status](Delivery-Status.md)).
+and two ignored tests, one AVR and one MCU; it is in review, not integrated (see the
+[delivery status](Delivery-Status.md)).
 
 This note defines what a check does when a tool it needs is missing, for Rust, Python, C++, AVR,
 the MCU cross-builds and the independent recording tools. The audit behind it read every test

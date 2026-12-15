@@ -12,9 +12,14 @@ Before any of that it reproduces the RFC's worked `vehicle-depth@1.0.0`
 schema ID and wire ID, so the hashing rules here are tied to the RFC text and
 not to the generator.
 
-The YAML reader is deliberately narrow. It accepts only the flat layout of
-`tiny-telemetry.yaml` (one-line field maps, a maximum age in s, ms, us or ns)
-and refuses any line it does not recognise.
+The YAML reader is deliberately narrow. It accepts only the flat, ASCII-only
+layout of `tiny-telemetry.yaml` (one-line field maps, a maximum age in s, ms,
+us or ns) and refuses any line it does not recognise. Non-ASCII text is refused
+because RFC-0024 does not yet pin the identity's JSON escaping (its Q2).
+
+The set file must be a JSON object with exactly the format's keys, no repeated
+key, at least one vector, and case names that are unique and match
+`[a-z0-9][a-z0-9-]*`, at most 48 characters.
 
 Usage: python3 -I check_device_vectors.py <set.vectors.json> <contract.yaml>
 """
@@ -119,6 +124,8 @@ def read_contract(text):
     field_line = r"      ([a-z][a-z0-9_]*): \{ type: ([a-z0-9]+)(?:, unit: ([^ ,{}]+))? \}"
     found, fields = {}, []
     for number, line in enumerate(text.splitlines(), 1):
+        if not line.isascii():
+            raise Refused(f"contract line {number} is not ASCII, outside this narrow reader")
         if not line.strip():
             continue
         match = re.fullmatch(field_line, line)
@@ -202,6 +209,29 @@ def encode_value(ty, text, what):
         raise Refused(f"{what}: {ty} `{text}`: {error}") from None
 
 
+SET_KEYS = {
+    "format", "description", "contract", "codec_id", "wire_id", "wire_len",
+    "layout", "vectors", "malformed",
+}
+VECTOR_KEYS = {"name", "values", "bytes"}
+MALFORMED_KEYS = {"name", "cause", "peer_wire_id", "bytes"}
+CASE_NAME = r"[a-z0-9][a-z0-9-]{0,47}"
+
+
+def no_repeated_keys(pairs):
+    keys = [key for key, _ in pairs]
+    repeated = sorted({key for key in keys if keys.count(key) > 1})
+    if repeated:
+        raise Refused(f"repeated JSON key {repeated}")
+    return dict(pairs)
+
+
+def exact_keys(entry, keys, what):
+    if not isinstance(entry, dict) or set(entry) != keys:
+        found = sorted(entry) if isinstance(entry, dict) else type(entry).__name__
+        raise Refused(f"{what} must have exactly the keys {sorted(keys)}, found {found}")
+
+
 def check(set_path, contract_path):
     with open(set_path, "rb") as handle:
         raw = handle.read()
@@ -218,7 +248,22 @@ def check(set_path, contract_path):
     wire_v2, wire_len = wire_id(CODEC_V2, schema, layout)
     wire_v1, _ = wire_id(CODEC_V1, schema, layout)
 
-    data = json.loads(raw)
+    data = json.loads(raw, object_pairs_hook=no_repeated_keys)
+    exact_keys(data, SET_KEYS, "the set")
+    if not data["vectors"]:
+        raise Refused("a set needs at least one vector")
+    names = []
+    for vector in data["vectors"]:
+        exact_keys(vector, VECTOR_KEYS, "a vector")
+        names.append(vector["name"])
+    for case in data["malformed"]:
+        exact_keys(case, MALFORMED_KEYS, "a malformed case")
+        names.append(case["name"])
+    for name in names:
+        if not isinstance(name, str) or not re.fullmatch(CASE_NAME, name):
+            raise Refused(f"case name {name!r} does not match {CASE_NAME}")
+    if len(set(names)) != len(names):
+        raise Refused("case names are not unique")
     expect = {
         "format": SET_FORMAT,
         "contract": contract,
@@ -293,7 +338,7 @@ def main(argv):
         return 2
     try:
         result = check(argv[1], argv[2])
-    except (Refused, KeyError, TypeError, ValueError) as error:
+    except Exception as error:  # every failure ends in the documented line
         print(f"NRXV_INDEPENDENT_CHECK failed: {error!r}", file=sys.stderr)
         return 1
     print("NRXV_INDEPENDENT_CHECK=" + json.dumps(result, sort_keys=True, separators=(",", ":")))

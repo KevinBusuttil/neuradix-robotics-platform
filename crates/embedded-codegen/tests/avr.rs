@@ -1,7 +1,9 @@
 //! Explicit AVR toolchain gate. Run with:
 //! cargo test -p neuradix-embedded-codegen --test avr -- --ignored --nocapture
-//! CI runs this gate after installing gcc-avr and avr-libc. These tests compile
-//! and link for ATmega328P; they do not claim execution on physical hardware.
+//! CI runs this gate after installing gcc-avr and avr-libc. The ignored tests
+//! compile and link for ATmega328P; they do not claim execution on physical
+//! hardware. One test checks the soft-float symbol scan's logic and needs no
+//! AVR tool, so it runs with the ordinary suite.
 //! Static image sizes are measured from the linked ELF. Stack figures are
 //! compiler estimates (`-fstack-usage`), not measured board stack. Physical
 //! vector results need an approved board run (M04.07) and are not produced here.
@@ -221,23 +223,11 @@ fn avr_compiles_independent_device_vector_harness_within_uno_memory() {
 
     let symbols = success(Command::new("avr-nm").arg(&elf).output().unwrap());
     let symbols = String::from_utf8(symbols.stdout).unwrap();
-    let names: Vec<&str> = symbols
-        .lines()
-        .map(|line| line.split_whitespace().last().unwrap_or_default())
-        .collect();
-    // A stripped or empty listing would make the scan below pass blind.
-    for required in ["main", "nrxv_run", "nrxv_line"] {
-        assert!(
-            names.contains(&required),
-            "avr-nm does not list `{required}`; the soft-float scan would be blind"
-        );
-    }
-    for name in names {
-        assert!(
-            !SOFT_FLOAT.contains(&name) && !name.starts_with("__fp_"),
-            "soft-float routine {name} linked; floats must move as octets"
-        );
-    }
+    let linked = soft_float_symbols(&symbols).unwrap_or_else(|blind| panic!("{blind}"));
+    assert!(
+        linked.is_empty(),
+        "soft-float routines {linked:?} linked; floats must move as octets"
+    );
 
     let evidence = serde_json::json!({
         "avr_gxx": first_line(&compiler, &["--version"]),
@@ -254,6 +244,50 @@ fn avr_compiles_independent_device_vector_harness_within_uno_memory() {
     });
     println!("AVR device vector harness (compile/link only):\n{size}");
     println!("NRXV_AVR_EVIDENCE={evidence}");
+}
+
+/// Symbols a linked device-vector harness always has. An `avr-nm` listing
+/// without them is stripped or empty, and scanning it would pass blind.
+const HARNESS_SYMBOLS: &[&str] = &["main", "nrxv_run", "nrxv_line"];
+
+/// The soft-float routines an `avr-nm` listing names, or an error when the
+/// listing lacks the harness's own symbols.
+fn soft_float_symbols(listing: &str) -> Result<Vec<&str>, String> {
+    let names: Vec<&str> = listing
+        .lines()
+        .map(|line| line.split_whitespace().last().unwrap_or_default())
+        .collect();
+    for required in HARNESS_SYMBOLS {
+        if !names.contains(required) {
+            return Err(format!(
+                "avr-nm does not list `{required}`; the soft-float scan would be blind"
+            ));
+        }
+    }
+    Ok(names
+        .into_iter()
+        .filter(|name| SOFT_FLOAT.contains(name) || name.starts_with("__fp_"))
+        .collect())
+}
+
+#[test]
+fn soft_float_scan_refuses_blind_listings() {
+    // What avr-nm prints for a stripped ELF: nothing on stdout.
+    assert!(soft_float_symbols("").unwrap_err().contains("`main`"));
+    let partial = "00000068 T main\n";
+    assert!(
+        soft_float_symbols(partial)
+            .unwrap_err()
+            .contains("`nrxv_run`")
+    );
+    let clean = "00000068 T main\n0000011a T nrxv_run\n000000c4 T nrxv_line\n\
+                 00000d32 T __lshrdi3\n";
+    assert_eq!(soft_float_symbols(clean).unwrap(), Vec::<&str>::new());
+    let soft = format!("{clean}00000e10 T __addsf3\n00000e80 t __fp_split3\n");
+    assert_eq!(
+        soft_float_symbols(&soft).unwrap(),
+        ["__addsf3", "__fp_split3"]
+    );
 }
 
 fn assert_single_binary64_rejection(contract: &neuradix_contracts::Contract, label: &str) {

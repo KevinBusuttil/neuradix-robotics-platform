@@ -28,7 +28,7 @@ harness and the result format. It does not run a board.
 | Set parser, harness emitters, transcript checker and report | `crates/embedded-codegen/src/device_vectors.rs` |
 | Host runs, checker tests, coverage guard | `crates/embedded-codegen/tests/device_vectors.rs` (10 tests) |
 | Independent check of the set, standard-library Python only | `crates/embedded-codegen/tests/fixtures/check_device_vectors.py` (CI build-test job) |
-| AVR build of the same harness; stricter binary64 refusal | `crates/embedded-codegen/tests/avr.rs` (3 ignored tests, AVR job) |
+| AVR build of the same harness; stricter binary64 refusal | `crates/embedded-codegen/tests/avr.rs` (3 ignored tests in the AVR job, and a test of the symbol-scan logic that needs no AVR tool) |
 | Bare-metal Rust build of the codec and harness | `crates/embedded-codegen/tests/mcu_nostd.rs` (1 ignored test, MCU job) |
 
 The set covers the `tiny-telemetry` fixture contract: `bool`, `float32`, `int32`, `int64`,
@@ -62,8 +62,11 @@ It first reproduces the RFC-0024 worked schema ID and wire ID for `vehicle-depth
 hashing rules follow the RFC text. It then reads `tiny-telemetry.yaml` with a deliberately narrow
 reader, derives the schema ID under RFC-0024 section 4 and the scalar v2 and v1 wire IDs under
 section 5, and compares them with the set. It re-derives every vector's bytes with `struct`, checks
-every malformed case's cause, and prints `NRXV_INDEPENDENT_CHECK=` with the set digest and all four
-identities. CI runs it in the build-test job. Before this script was committed, the first checks of
+every malformed case's cause, and prints `NRXV_INDEPENDENT_CHECK=` with all four identities: the set
+digest, the schema ID and both wire IDs. Like the Rust parser, it refuses a set file with unknown or
+repeated keys, no vector, or malformed or repeated case names, and it refuses non-ASCII contract
+text, because RFC-0024 does not yet pin the identity's JSON escaping. CI runs it in the build-test
+job. Before this script was committed, the first checks of
 the set used scratch scripts that took the schema ID from generator output; the committed script
 replaces them and derives it from the contract.
 
@@ -194,7 +197,7 @@ Ubuntu 24.04 provides, the same versions as the CI job: `gcc-avr` 1:7.3.0+Atmel3
 
 | Evidence | Class | Result |
 |---|---|---|
-| Independent Python check of the set and identities | Executed on the host, no Neuradix code | PASS: the RFC-0024 example reproduced; schema ID, both wire IDs and the set digest equal the pins; 15 vectors and 14 causes re-derived |
+| Independent Python check of the set and identities | Executed on the host, no Neuradix code | PASS: the RFC-0024 example reproduced; schema ID, both wire IDs and the set digest equal the pins; 15 vectors and the causes of all 14 malformed cases re-derived |
 | Host C++: the portable and `avr-uno` headers, each at `-O2` and under AddressSanitizer and UndefinedBehaviorSanitizer | Executed on the host | PASS: 44 of 44 records matched in each of the four runs |
 | Host Rust: the generated `no_std` module with the Rust harness | Executed on the host | PASS: 44 of 44 |
 | The same C++ harness built for ATmega328P with the flags of the existing AVR gate and a stub sink | Compiler-checked | PASS: builds and links with `-Werror` |
@@ -238,9 +241,10 @@ or the scalar-v1 wire ID. The host tests print each report as `NRXV_HOST_CPP_REP
 The existing suites also caught each change.
 
 The review of this step added rules to the parser, the checker and the AVR test. Each was checked
-the same way: reverting the bool check for short or long payloads, the per-cause requirement, the
-failure on records after `END`, the float-width rule or the symbol-listing guard (by stripping the
-ELF) makes a test fail.
+the same way. Reverting the bool check for short or long payloads, the per-cause requirement, the
+failure on records outside `BEGIN` .. `END` or the float-width rule makes a test fail. The
+symbol-listing guard is a helper with its own test, which needs no AVR tool: removing the guard
+fails that test, and with the guard kept, stripping the ELF fails the AVR test.
 
 ## Limits and open work
 
