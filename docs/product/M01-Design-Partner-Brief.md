@@ -1,7 +1,8 @@
 # Late-part diagnosis review: design-partner brief
 
-**Status:** Draft offer (M01.01), untested with customers; the
-[M01 decision](../../Neuradix_Claude_Code.md#m01-decision) stays open. Fees are quoted privately,
+**Status:** Provisional draft offer (M01.01), untested with customers; the
+[M01 decision](../../Neuradix_Claude_Code.md#m01-decision) stays open. The
+[decision record](M01-Decision-Record.md) lists the missing inputs. Fees are quoted privately,
 never recorded here.
 
 ## The problem
