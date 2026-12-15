@@ -742,11 +742,14 @@ def self_test(text, base, repo):
         changed[row_line(row)] = new_line
         return head + "\n".join(changed) + tail
 
-    # A merge into a development branch that later reached main (PR #6), if the
-    # inventory has a row naming it; otherwise any merge off the first-parent line.
-    side_merge = next((m for number, ms in repo["merges"].items() for m in ms
-                       if m not in repo["mainline"]), None)
-    side_pr = next((n for n, ms in repo["merges"].items() if side_merge in ms), None)
+    # A merge into a development branch that later reached main (PR #6's): a merge
+    # off the first-parent line of HEAD whose pull request the mutated row names, so
+    # the subject check accepts it and the first-parent check must reject it. Taken
+    # in pull-request order. Without one, the mutation below is left unbuilt and the
+    # self-test fails; it is never dropped.
+    side = next(((row, m) for number, ms in sorted(repo["merges"].items(), key=lambda kv: int(kv[0]))
+                 for m in ms if m not in repo["mainline"]
+                 for row in table if f"[#{number}]" in row["PR and merge commit"]), None)
     later = max((n for n, ms in repo["merges"].items() if any(m in repo["mainline"] for m in ms)),
                 key=int)
 
@@ -805,13 +808,15 @@ def self_test(text, base, repo):
                     "the inventory has no rows"),
         "markers missing": (text.replace(BEGIN, ""), "inventory markers missing or repeated"),
     }
-    if side_merge and side_pr:
-        named_row = next((r for r in table if f"[#{side_pr}]" in r["PR and merge commit"]), None)
-        if named_row is not None:
-            row_sha = SHA.findall(named_row["PR and merge commit"])[0]
-            mutations["merge into another branch"] = (
-                in_row(named_row, row_sha, side_merge),
-                f"commit {side_merge[:10]} is not on the first-parent history of HEAD")
+    if side is None:
+        print("self-test merge into another branch: not built (no row names a pull request "
+              "with a merge off the first-parent line of HEAD)")
+        mutations["merge into another branch"] = (text, "is not on the first-parent history of HEAD")
+    else:
+        side_row, side_merge = side
+        mutations["merge into another branch"] = (
+            in_row(side_row, SHA.findall(side_row["PR and merge commit"])[0], side_merge),
+            f"commit {side_merge[:10]} is not on the first-parent history of HEAD")
     # One mutation of the register rather than the inventory.
     repos = {name: repo for name in mutations}
     mutations["register vocabulary changed"] = (text, "the register's evidence vocabulary no longer defines")

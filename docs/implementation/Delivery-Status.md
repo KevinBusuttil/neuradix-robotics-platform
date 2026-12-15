@@ -27,7 +27,8 @@ Step counts measure how work is organised, not percentage complete.
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
 | M02.01 | WP-A01 · Reconcile what actually merged | Built | Integrated on `main` at `7d360d0` (PR #37) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
 | M02.01a | WP-A01 · Reconcile stale current claims in evidence notes and RFCs | Built | Integrated on `main` at `7d360d0` (PR #39 merged into the PR #37 branch as `77f0f39`) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
-| M02.02 | WP-A01 · Make unavailable checks visible | PARTIAL: follow-ups M02.02a to M02.02c open | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02a |
+| M02.02 | WP-A01 · Make unavailable checks visible | PARTIAL: follow-ups M02.02b and M02.02c open | Integrated on `main` at `96e9e79` (PR #40) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02a |
+| M02.02a | WP-A01 · Inventory self-test mutation dropped | Built | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02b |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -514,7 +515,7 @@ To rerun, check out the branch and run the commands above.
 
 - **M02.02a · Inventory self-test mutation dropped:** build the *merge into another branch*
   mutation from a merge whose pull request a row names (PR #6's `e893bfe`), and fail the
-  self-test when it cannot be built. Restores 30 of 30.
+  self-test when it cannot be built. Restores 30 of 30. Done in M02.02a.
 - **M02.02b · MCU allocator scan:** capture the `llvm-nm -u` output before the allocator check
   in `tools/ci/mcu_actuator.sh`, so that a failing `llvm-nm` aborts instead of reading as a pass.
 - **M02.02c · Recording-tool checks under optimisation:** replace the bare `assert` checks in
@@ -530,9 +531,61 @@ To rerun, check out the branch and run the commands above.
   progress still describe the optional-tool audit as open or partial. Reconcile them when M02.02
   closes.
 
+## M02.02a · WP-A01 · Inventory self-test mutation dropped
+
+Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, restarted from `main` at
+`96e9e79` after PR #40 merged. No pull request was open at the start. This step takes the first
+M02.02 follow-up. M02.02 and M01 stay open.
+
+**Problem.** The self-test of `tools/ci/check_claim_inventory.py` had built its *merge into
+another branch* mutation from the first merge it found off the first-parent line of `HEAD`. It
+added the mutation only if a row named that merge's pull request, and otherwise dropped it
+without a word. Since PR #37 merged the M02.01 branch into `main`, that first merge has been PR
+#39's `77f0f39`, which no row names. The required *Merged-state claim inventory* job has
+therefore passed with 29 of 29 mutations instead of 30 of 30. That includes the `main` run on
+`96e9e79` after PR #40 merged. The check itself still refused an off-mainline commit; only the
+self-test's proof of that was missing.
+
+**Delivered:**
+
+- `tools/ci/check_claim_inventory.py`: the self-test now looks for a merge off the first-parent
+  line whose pull request a row names, in pull-request order. That is PR #6's `e893bfe`, which
+  rows `BASE.CODEC` and `BASE.AVR` name; the mutation uses the first of those rows, as it did
+  at `658a048`. If there is no such merge, the self-test prints that the case was not built and
+  fails, so the case can no longer be dropped. Only the self-test changed. The check, its other
+  29 mutations and its 31 source cases are unchanged.
+- The method text of the [merged-state inventory](WP-A01-Merged-State-Inventory.md) describes
+  this mutation and the failure. Its count of 30 mutations is true again.
+- Updated the M02.02 follow-up in [Required tools and unavailable checks](WP-A01-Tool-Prerequisites.md#follow-ups),
+  Capability Status and the WP-A01 row of the Gate A note. M02.02 is now integrated on `main` at
+  `96e9e79`.
+
+Runtime behaviour is unchanged. No Rust or workflow file changed.
+
+**Checks traced:** ACC-16, through WP-A01: a required check cannot lose a case silently. No other
+traced check is affected.
+
+**Verification.** Checks ran on the working tree based on `96e9e79`, on Linux, with Python
+3.13.18, and with Python 3.12.3, which ubuntu-24.04 ships and the CI job uses.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #40 | Actions API, run 49593228937 on `96e9e79` | All jobs pass; the inventory job shows the regression | PASS, all five jobs; the inventory job printed `self-test: 29 of 29` | Self |
+| Regression reproduced | The previous checker on this tree: `python3 -B <copy of the previous script> docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | 29 of 29, exit 0 | Confirmed: 29 of 29, exit 0; no line for the missing case | Self |
+| Fix | `python3 -B tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test`, under Python 3.13.18 and 3.12.3 | 30 of 30 | PASS, exit 0 under both: `merge into another branch: rejected (commit e893bfef63 is not on the first-parent history of HEAD)`; 30 of 30 mutations; 31 of 31 source cases; the summary line is the same as before | Self |
+| Missing case made visible | A temporary copy of the inventory, in the same directory, with the PR #6 link removed from rows `BASE.CODEC` and `BASE.AVR`, so that no row names a pull request merged off the first-parent line. Run with the new and the previous checker, then deleted. | New: fails, names the case; previous: passes silently | FAIL as intended with the new checker: the check passed, then `self-test merge into another branch: not built (...)`, 29 of 30, `FAIL mutation 'merge into another branch' changed nothing`, exit 1. The previous checker printed 29 of 29 and exited 0. | Self |
+| No other case can be dropped | Reading every other mutation and helper in `self_test` | None is conditional | PASS: every other mutation is always built; one whose text cannot apply leaves the text unchanged and is reported as `changed nothing`, and a missing anchor row raises an error | Self |
+| Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken links or anchors in the 5 changed Markdown files; `git diff --check` silent; no match | Self |
+| CI on this branch | Run by the pull request's CI | Pass, with 30 of 30 in the inventory job | See the pull request | CI |
+| Automated review | Two automated Claude reviewers. One covered the code, the controls and any remaining silent-loss path. The other checked every changed documentation statement against the code, Git and CI. | No blocker or major | Met: 1 distinct finding, minor, reported by both. The new code comment said only the merge's position could reject the mutation, but row `BASE.CODEC` also names PR #7, so the check reports a second problem; the self-test still requires the position problem. The comment was corrected, and one sentence of the inventory method text made exact. They reproduced every result in this table, found no remaining path where a mutation is dropped silently, and confirmed that every inventory job since PR #37 merged printed 29 of 29. Not re-reviewed after the fix. | Automated, not the Platform lead |
+| Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
+
+**Missing evidence:** an independent Platform-lead review of the change. To rerun, check out the
+branch with its full history and run the commands above.
+
 ## Next step
 
-**M02.02a · WP-A01 · Inventory self-test mutation dropped**, the first follow-up above: it is a
-regression on `main` in a required CI job. Then M02.02b and M02.02c. M02.02 closes when those
-are done and its independent review is complete. Then **M02.03 · WP-A02 · Finish the wire
-decision**.
+**M02.02b · WP-A01 · MCU allocator scan**: capture the `llvm-nm -u` output before the allocator
+check in `tools/ci/mcu_actuator.sh`, so that a failing `llvm-nm` aborts instead of reading as a
+pass. Then M02.02c. M02.02 closes when both are done and its independent review is complete.
+Then **M02.03 · WP-A02 · Finish the wire decision**.
