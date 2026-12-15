@@ -22,6 +22,7 @@ Step counts measure how work is organised, not percentage complete.
 | ID | Step | Implementation | Integration | Acceptance | Owner | Next |
 |---|---|---|---|---|---|---|
 | M01.01 | Draft an offer someone can evaluate | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: product-lead review and customer interviews | Product lead, to be named | M01.02 |
+| M01.02 | Specify one measurable reference system | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: owner selection and approvals | Test/control owner, to be named | M01.03 |
 | M01 | Milestone decision | n/a | n/a | Open, see below | Product owner, to be named | n/a |
 
 ## M01.01 · Draft an offer someone can evaluate
@@ -97,6 +98,71 @@ To rerun:
 
 The brief stays provisional until then.
 
+## M01.02 · Specify one measurable reference system
+
+Recorded 15 December 2026 on the same branch as M01.01 (PR #36), with `main` at `8699d14`.
+
+**Delivered** (documentation only; runtime behaviour unchanged): the
+[reference system and trial specification](../product/M01-Reference-System-Specification.md). It
+proposes a guarded benchtop conveyor with these parts:
+
+- An Uno R3 that observes passage times.
+- A Raspberry Pi Pico (RP2040) for local conveyor control.
+- Linux Edge for coordination.
+- A belt-contact encoder as the independent motion reference, with a separate reference recorder
+  as ground truth.
+
+It also covers:
+
+- The difference between event time, receipt time, command decision, driver response and actual
+  motion.
+- Board identities to record, geometry, sensors, permitted outputs and the safe state.
+- Ownership, access and 13 unresolved decisions.
+- The RI-01 machine, robot or cell, owner and adapter-cost questions.
+
+**Scenario trace.** The specification traces normal transit, a delayed report and real belt slip
+through every measurement, using illustrative values that are not an envelope. It states the
+missing measurement for each reduced configuration. Without a belt-contact encoder, belt slip and
+part slip cannot be separated. Without S3, part slip and late detection cannot be separated.
+
+**Left unapproved:**
+
+- Response limits, repeat counts, calibration and the operating envelope.
+- The safe-state response time, and the hardware stop chain and guard design.
+- The trial fault-creation methods.
+
+No trial can pass against an unfilled threshold. No Manufacturing driver or adapter was started.
+
+**Checks traced:**
+
+- **ACC-02:** named boards, identities to record and binary64-free channels.
+- **ACC-05 and ACC-12:** command validity under the integrated A04 rules, the safe state and the T7
+  authority and link-fault trials.
+- **ACC-06:** the physical behaviour the virtual counterpart must model.
+- **ACC-01, ACC-10 and ACC-16:** no cloud, AI or Gazebo dependency, and no support claim.
+- None of these traces is acceptance evidence.
+
+**Verification.** These checks ran on the working tree based on `a45e91c`.
+
+| Check | Method | Result | Reviewer |
+|---|---|---|---|
+| Whitespace | `git diff --check` | PASS | Self |
+| Links and anchors | Scripted check of relative targets and heading anchors | PASS, 0 broken | Self |
+| Scenario trace arithmetic | Recomputed every traced value from spacing, speed, delay and slip ratio in a script | PASS, 12 values | Self |
+| Content against the M01.02 instructions | Independent review | NOT RUN: in progress | Automated, not the owner |
+| Owner approval of the specification | Not yet requested | NOT RUN | Product owner and test/control owner |
+
+**Missing evidence:**
+
+- The owner's selection of the reference application.
+- Named owners for each role in section 10.
+- Approved limits, envelope, calibration and repeat counts.
+- An approved hardware stop chain, safe state and procedure.
+- Rig and board access.
+
+To rerun, the owners answer the unresolved decisions in section 11. M01.02 is then revised once,
+and the answers are recorded in M01.03.
+
 ## M01 decision: open inputs
 
 The [M01 decision](../../Neuradix_Claude_Code.md#m01-decision) needs an accountable product owner
@@ -107,7 +173,7 @@ to confirm each of the following. Record only a private evidence reference here.
 | Buyer role | Not confirmed |
 | Recurring fault | Not confirmed |
 | Current cost or time baseline | Not confirmed |
-| Access to the named rig and boards | Not confirmed; rig not yet specified (M01.02) |
+| Access to the named rig and boards | Not confirmed. The rig is proposed in M01.02 but not selected. |
 | Operator: the person who runs the named rig or machine during trials, as distinct from the brief's evidence-supplying engineer | Not confirmed |
 | Budget holder | Not confirmed |
 
@@ -116,6 +182,7 @@ no customer confirmation.
 
 ## Next step
 
-**M01.02 · Specify one measurable reference system.** Start from the
-[cause-separation notes](../product/M01-Cause-Separation-Notes.md). M02.01 is independently
+**M01.03 · Review the opportunity and start the evidence register.** No attributable discovery
+evidence exists yet. M01.03 therefore records the decision with its missing inputs and keeps the
+offer provisional. It should not keep rewriting a pending decision. M02.01 is independently
 actionable in parallel. `main` CI stays red until this branch's interpreter pin merges.
