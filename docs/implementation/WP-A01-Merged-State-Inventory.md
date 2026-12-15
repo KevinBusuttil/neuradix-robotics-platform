@@ -118,7 +118,10 @@ fails if any of the following is untrue:
   outside `crates/` and `examples/`.
 
 If the check passes, `--self-test` then applies 30 mutations in memory and requires each one to be
-rejected with its own expected problem. Twenty-five change one table row. Four
+rejected with its own expected problem. Twenty-five change one table row. One of
+these replaces a row's merge commit with a merge, off the first-parent line, of a
+pull request that the row names. If no row names such a pull request, the
+self-test fails instead of leaving that mutation out. Four
 change the markers or the whole table: the row count, the workspace counts, an
 empty table and a missing marker. One removes a base state from the register's
 vocabulary. It also requires 31 small in-memory source trees to be classified

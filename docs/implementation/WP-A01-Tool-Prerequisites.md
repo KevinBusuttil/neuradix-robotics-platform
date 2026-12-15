@@ -3,8 +3,8 @@
 **Status:** recorded on 15 December 2026 as milestone step M02.02, against `main` at
 [`7d360d0`](https://github.com/KevinBusuttil/neuradix-robotics-platform/commit/7d360d084dc9a5072f2a2e3110ca624b676083b9)
 (the PR #37 merge) with this step's change to `crates/python/tests/worker.rs`. WP-A01 stays
-partial until the three follow-ups below are closed and the independent Platform-lead review of
-M02.01 and M02.02 is done. Gate A stays open.
+partial until the follow-ups M02.02b and M02.02c below are closed and the independent
+Platform-lead review of M02.01 and M02.02 is done. M02.02a is fixed. Gate A stays open.
 
 This note defines what a check does when a tool it needs is missing, for Rust, Python, C++, AVR,
 the MCU cross-builds and the independent recording tools. The audit behind it read every test
@@ -75,23 +75,24 @@ required job, and no other step passes `--ignored` or `--include-ignored`.
 
 ## Follow-ups
 
-These are the remaining gaps. None is a plain missing-tool path. M02.02a is outside the
-missing-tool scope altogether; it was found while verifying this step. M02.02 stays open until all
-three are closed and its independent review is done.
+These are the gaps that M02.02 left. None is a plain missing-tool path. M02.02a is outside the
+missing-tool scope altogether; it was found while verifying M02.02 and is now fixed. M02.02 stays
+open until M02.02b and M02.02c are closed and its independent review is done.
 
-- **M02.02a · Inventory self-test mutation dropped.** The self-test of
-  `tools/ci/check_claim_inventory.py` builds its *merge into another branch* mutation from the
-  first merge it finds off the first-parent line, and adds it only if a row names that merge's
+- **M02.02a · Inventory self-test mutation dropped (fixed).** The self-test of
+  `tools/ci/check_claim_inventory.py` built its *merge into another branch* mutation from the
+  first merge it found off the first-parent line, and added it only if a row named that merge's
   pull request. PR #37 merged the M02.01 branch into `main` as `7d360d0`. That made PR #39's
   merge `77f0f39` a second parent, and the first such merge. No row names PR #39, so the
-  mutation is no longer built, and the self-test reports 29 of 29 instead of 30 of 30 without
+  mutation was no longer built, and the self-test reported 29 of 29 instead of 30 of 30 without
   failing. On the branch head `77f0f39` itself, the self-test still reported 30 of 30 (push run
   49575293620). PR #37's pull-request run 49575311996, which tested the merge with `main`,
   already printed 29 of 29 before PR #37 merged. The drop went unnoticed because the self-test
-  still passed. PR #6, which rows `BASE.CODEC` and `BASE.AVR` name, still has an off-first-parent
-  merge (`e893bfe`) that the mutation can use. The check itself still refuses a commit off the
-  first-parent line; only its self-test lost that case. The fix is to take a merge whose pull
-  request a row names, and to fail the self-test when no such mutation can be built.
+  still passed. The check itself still refused a commit off the first-parent line; only its
+  self-test lost that case. The self-test now takes, in pull-request order, a merge off the
+  first-parent line whose pull request a row names: PR #6's `e893bfe`, named by rows
+  `BASE.CODEC` and `BASE.AVR`. When there is none, it reports the case as not built and fails.
+  It rejects 30 of 30 again.
 - **M02.02b · MCU allocator scan.** In `tools/ci/mcu_actuator.sh`, the heap-allocator scan pipes
   `llvm-nm -u`, with its errors discarded, into `grep` inside an `if` under `pipefail`. If
   `llvm-nm` fails on that pass, even after printing a matching symbol, the condition is false and
