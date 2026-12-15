@@ -1,0 +1,179 @@
+{
+  "format": "neuradix.device-vectors.v1",
+  "description": "Hand-written scalar v2 device vectors for the tiny-telemetry fixture. Values are decimal integers or float bit patterns; expected bytes are written by hand, one group per field in name order. No Neuradix codec produced them. Malformed cases each isolate one cause.",
+  "contract": "io.neuradix.test/tiny-telemetry@1.0.0",
+  "codec_id": "neuradix.scalar-le.v2",
+  "wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a",
+  "wire_len": 29,
+  "layout": [
+    { "name": "a_enabled", "type": "bool", "offset": 0, "size": 1 },
+    { "name": "b_measurement", "type": "float32", "offset": 1, "size": 4 },
+    { "name": "c_signed32", "type": "int32", "offset": 5, "size": 4 },
+    { "name": "d_signed64", "type": "int64", "offset": 9, "size": 8 },
+    { "name": "e_unsigned32", "type": "uint32", "offset": 17, "size": 4 },
+    { "name": "z_unsigned64", "type": "uint64", "offset": 21, "size": 8 }
+  ],
+  "vectors": [
+    {
+      "name": "zeros",
+      "values": ["false", "0x00000000", "0", "0", "0", "0"],
+      "bytes": "00 00000000 00000000 0000000000000000 00000000 0000000000000000"
+    },
+    {
+      "name": "byte-order",
+      "values": ["true", "0x40490fdb", "67305985", "578437695752307201", "336794129", "1735880461161533969"],
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "byte-order-negative",
+      "values": ["false", "0xc0490fdb", "-2071756159", "-8608764254683430271", "2223211137", "10995422584435348113"],
+      "bytes": "00 db0f49c0 81828384 8182838485868788 81828384 9192939495969798"
+    },
+    {
+      "name": "minimum",
+      "values": ["false", "0xff7fffff", "-2147483648", "-9223372036854775808", "0", "0"],
+      "bytes": "00 ffff7fff 00000080 0000000000000080 00000000 0000000000000000"
+    },
+    {
+      "name": "maximum",
+      "values": ["true", "0x7f7fffff", "2147483647", "9223372036854775807", "4294967295", "18446744073709551615"],
+      "bytes": "01 ffff7f7f ffffff7f ffffffffffffff7f ffffffff ffffffffffffffff"
+    },
+    {
+      "name": "next-to-minimum",
+      "values": ["true", "0x00000001", "-2147483647", "-9223372036854775807", "1", "1"],
+      "bytes": "01 01000000 01000080 0100000000000080 01000000 0100000000000000"
+    },
+    {
+      "name": "next-to-maximum",
+      "values": ["false", "0x007fffff", "2147483646", "9223372036854775806", "4294967294", "18446744073709551614"],
+      "bytes": "00 ffff7f00 feffff7f feffffffffffff7f feffffff feffffffffffffff"
+    },
+    {
+      "name": "minus-one-and-sign-bits",
+      "values": ["true", "0x00800000", "-1", "-1", "2147483648", "9223372036854775808"],
+      "bytes": "01 00008000 ffffffff ffffffffffffffff 00000080 0000000000000080"
+    },
+    {
+      "name": "float32-negative-zero",
+      "values": ["false", "0x80000000", "0", "0", "0", "0"],
+      "bytes": "00 00000080 00000000 0000000000000000 00000000 0000000000000000"
+    },
+    {
+      "name": "float32-positive-infinity",
+      "values": ["true", "0x7f800000", "1", "-1", "1", "1"],
+      "bytes": "01 0000807f 01000000 ffffffffffffffff 01000000 0100000000000000"
+    },
+    {
+      "name": "float32-negative-infinity",
+      "values": ["false", "0xff800000", "0", "0", "0", "0"],
+      "bytes": "00 000080ff 00000000 0000000000000000 00000000 0000000000000000"
+    },
+    {
+      "name": "float32-quiet-nan-payload",
+      "values": ["false", "0x7fc01234", "0", "0", "0", "0"],
+      "bytes": "00 3412c07f 00000000 0000000000000000 00000000 0000000000000000"
+    },
+    {
+      "name": "float32-negative-quiet-nan",
+      "values": ["true", "0xffc00001", "0", "0", "0", "0"],
+      "bytes": "01 0100c0ff 00000000 0000000000000000 00000000 0000000000000000"
+    },
+    {
+      "name": "float32-signalling-nan",
+      "values": ["false", "0x7f800001", "0", "0", "0", "0"],
+      "bytes": "00 0100807f 00000000 0000000000000000 00000000 0000000000000000"
+    },
+    {
+      "name": "float32-negative-signalling-nan",
+      "values": ["false", "0xffa00000", "0", "0", "0", "0"],
+      "bytes": "00 0000a0ff 00000000 0000000000000000 00000000 0000000000000000"
+    }
+  ],
+  "malformed": [
+    {
+      "name": "bool-two",
+      "cause": "bool-range",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a",
+      "bytes": "02 ffff7f7f ffffff7f ffffffffffffff7f ffffffff ffffffffffffffff"
+    },
+    {
+      "name": "bool-high-bit",
+      "cause": "bool-range",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a",
+      "bytes": "80 00000000 00000000 0000000000000000 00000000 0000000000000000"
+    },
+    {
+      "name": "bool-all-ones",
+      "cause": "bool-range",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a",
+      "bytes": "ff db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "short-by-one",
+      "cause": "length",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 11121314151617"
+    },
+    {
+      "name": "long-by-one",
+      "cause": "length",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718 00"
+    },
+    {
+      "name": "empty",
+      "cause": "length",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a",
+      "bytes": ""
+    },
+    {
+      "name": "peer-schema-id",
+      "cause": "peer",
+      "peer_wire_id": "sha256:f247e1c86fd8b6361352e9d14a303ee75e578214ffbc98c1442e13be6ff560f3",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "peer-codec-v1-wire-id",
+      "cause": "peer",
+      "peer_wire_id": "sha256:e0900f478cfc19037f021527b76718dd3244963fdaafbd90675e7fa454ef99db",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "peer-foreign-wire-id",
+      "cause": "peer",
+      "peer_wire_id": "sha256:12adfc09fd06670e5aed5ce37d0d87b89593d6e56803d17ff49fc0aac7b0e4e2",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "peer-truncated-wire-id",
+      "cause": "peer",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "peer-extended-wire-id",
+      "cause": "peer",
+      "peer_wire_id": "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a0",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "peer-uppercase-wire-id",
+      "cause": "peer",
+      "peer_wire_id": "sha256:886B194151A1034392CDFBB37692F44A756AD9841DAE889A5C84B23DE39E207A",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "peer-legacy-unversioned",
+      "cause": "peer",
+      "peer_wire_id": "legacy-unversioned",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    },
+    {
+      "name": "peer-empty",
+      "cause": "peer",
+      "peer_wire_id": "",
+      "bytes": "01 db0f4940 01020304 0102030405060708 11121314 1112131415161718"
+    }
+  ]
+}

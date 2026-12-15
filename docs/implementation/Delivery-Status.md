@@ -31,7 +31,8 @@ Step counts measure how work is organised, not percentage complete.
 | M02.02a | WP-A01 · Inventory self-test mutation dropped | Built | Integrated on `main` at `294c916` (PR #41) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02b |
 | M02.02b | WP-A01 · MCU allocator scan | Built | Integrated on `main` at `7e2a414` (PR #42) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02c |
 | M02.02c | WP-A01 · Recording-tool checks under optimisation | Built | Integrated on `main` at `61ebc3a` (PR #43) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.03 |
-| M02.03 | WP-A02 · Finish the wire decision | Built; RFC-0024 drafted as Proposed, not adopted | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Embedded review, then adoption of RFC-0024 by the platform lead through design review | Contracts/runtime, to be named | M02.04 |
+| M02.03 | WP-A02 · Finish the wire decision | Built; RFC-0024 drafted as Proposed, not adopted | Integrated on `main` at `8ad6f45` (PR #44) | Evidence pending: independent Embedded review, then adoption of RFC-0024 by the platform lead through design review | Contracts/runtime, to be named | M02.04 |
+| M02.04 | WP-A03 · Build independent device conformance vectors | Built: vectors, harness, result format and host checker; no board run | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Contracts/runtime review; physical Uno vectors and measured stack in M04.07 | Embedded, to be named | M02.05 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -884,7 +885,8 @@ the intended changes afterwards.
 | Follow-up fixtures detect their faults | One change at a time, each run against the `fb00ce3` fixtures and then the follow-up ones: the gateway registration check without its wire-ID comparison, without its schema-ID comparison, and without both (each replaced by an always-false test, so the build stays warning-free); the Rust decoder quietening binary64 NaNs, then binary32 NaNs; the C++ decoder quietening both | Survives the old fixtures; fails the new ones | PASS: against the `fb00ce3` fixtures, all six changes passed every test (exit 0), as the review found. Against the follow-up fixtures, each gateway change failed only `c8` (7 of 8 passing); binary64 quietening failed `binary64_special_values_cross_both_languages_bit_exactly`; binary32 quietening failed `mixed_scalar_boundaries_and_invalid_input_match_across_languages`; the C++ change failed both | Self |
 | Follow-up re-run | `cargo fmt --all --check`; clippy as above; the RFC's five regression commands; `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`; `cargo doc` with `RUSTDOCFLAGS="-D warnings"`; the claim inventory self-test; links, `git diff --check` and the privacy search on the 6 changed Markdown files | Pass | PASS: fmt and clippy clean; regression commands 7; 21 (7, 5, 4, 1 and 4); 7; 32; 10; workspace 605 tests passed, 0 failed, 5 ignored in 96 test binaries and doc-test suites, counted per test line, and the only difference from the `fb00ce3` run is `c8`; documentation without warnings; inventory 30 of 30 and 31 of 31; 0 broken links; the only name or URL match is this repository's own URL | Self |
 | Not re-run for the follow-up | `neuradix-python` as `nobody`; `generate.sh --check` | n/a | NOT RUN: neither the Python crate nor the legacy fixture changed since the runs above | n/a |
-| CI on this branch, follow-up commit | Run by the pull request's CI after this record was written | All five jobs pass | NOT RUN at recording time; see the pull request | CI |
+| CI on this branch, follow-up commit | Actions API: push run 49657219566 and pull-request run 49657231548 on `9ad6f96` (PR #44) | All five jobs pass | PASS: five of five jobs in each run. Recorded in M02.04 | CI |
+| `main` CI after PR #44 | Actions API: run 49658761398 on `8ad6f45` (push to `main`) | All five jobs pass | PASS: five of five jobs. Recorded in M02.04 | CI |
 | Independent Embedded review | Not yet requested | n/a | NOT RUN | Embedded |
 | RFC-0024 adoption | Design review led by the platform lead | n/a | NOT RUN: no role holder and no written procedure | Platform lead |
 
@@ -892,14 +894,97 @@ the intended changes afterwards.
 design review. Board conformance (ACC-02) waits for M02.04 and WP-B04 and WP-B05. Link sessions,
 manifest exchange and board-reported identity wait for WP-B06.
 
+## M02.04 · WP-A03 · Build independent device conformance vectors
+
+Recorded 15 December 2026 against `main` at `8ad6f45`, the PR #44 merge. Its `main` CI run
+49658761398 passed all five jobs. No other pull request was open.
+
+**Scope.** High risk: wire format and board evidence. Independent vectors for integer, `bool` and
+binary32 boundaries, byte order and malformed input; binary64 refusal on AVR with its intended
+cause; a small board result format for M04. Checks: the AVR compiler gate, the bare-metal builds,
+`golden` and `conformance`, the workspace and an adversarial review.
+
+**Delivered** ([WP-A03 device vectors](WP-A03-Device-Conformance-Vectors.md)):
+
+- `crates/embedded-codegen/tests/fixtures/tiny-telemetry.vectors.json`: 15 vectors and 14 malformed
+  cases written by hand for `tiny-telemetry`, format `neuradix.device-vectors.v1`. Values are
+  decimal integers or float bit patterns; the expected bytes are hex, one group per field. Each
+  malformed case isolates one cause. Every vector and cause was checked with Python's `struct`
+  module, and the wire ID with `hashlib`, before any Neuradix code read the file.
+- `crates/embedded-codegen/src/device_vectors.rs`: a set parser that refuses a set whose values and
+  bytes disagree or whose malformed cases show other causes; C++ and `no_std` Rust harness emitters
+  that build values from bit patterns, pass the producer's wire ID as data and report `NRXV1`
+  transcript lines; and a host checker that fails closed and returns a
+  `neuradix.device-vector-report.v1` report. The harness never decides pass or fail.
+- `crates/embedded-codegen/tests/device_vectors.rs`, 9 tests: the pinned set digest and wire ID;
+  the bytes rederived from the raw JSON; a coverage guard against removing boundaries or causes; 15
+  parser refusals; the checker's tolerance of boot noise, CRLF and trailing lines; 21 kinds of
+  deviation it fails; the generated C++ (portable and `avr-uno` headers, at `-O2` and under ASan
+  and UBSan) and Rust projections matching all 44 records; and emitters refusing another contract.
+- `crates/embedded-codegen/tests/avr.rs`: the same C++ harness built for ATmega328P with a stub
+  sink, its measured static image, an estimated stack bound from `-fstack-usage`, a check that no
+  soft-float routine is linked, and an evidence line. The binary64 refusal now requires exactly one
+  error, the binary64 assertion at its header line, also for a mixed contract.
+- `crates/embedded-codegen/tests/mcu_nostd.rs`: the generated codec and Rust harness built for
+  `thumbv6m-none-eabi`, `thumbv7em-none-eabihf` and `riscv32imc-unknown-none-elf`.
+- CI: the MCU job runs `mcu_nostd`; the AVR job prints the three package versions.
+- Notes: the WP-A03 note, the tool prerequisites (seven ignored tests), the Gate A note, the plan's
+  A03 progress line and the README test commands. M02.03 is now integrated on `main` at `8ad6f45`
+  (PR #44), and its follow-up and `main` CI runs are recorded above.
+
+No generator output or CLI behaviour changed. The capability register and the merged-state
+inventory are not updated before integration.
+
+**Rule 2 overlap.** This step changes `crates/embedded-codegen/tests/avr.rs`, a fixture that
+RFC-0024 section 13 lists, and `tests/common/mod.rs`. It adds a test and narrows an assertion; the
+RFC text is unchanged. The Embedded role is proposed both as owner of this step and as the RFC's
+reviewer, so that review declares this change.
+
+**Checks traced:** WP-A03 acceptance. "Actual Uno-toolchain builds reject unsupported binary64
+safely": PASS at compile time, with the cause pinned. "Board-generated supported payloads match
+host golden vectors": not met; this step gives the vectors, harness and format, and host runs
+match. "No eight-byte copy targets a four-byte double": the header's width assertions and the
+binary64 refusal. ACC-02 is not met: host, compile and cross-build evidence only.
+
+**Verification.** Checks ran on the working tree based on `8ad6f45`, on Linux with Rust 1.94.1,
+`RUSTFLAGS="-D warnings"` as in CI, g++ 13.3.0, Python 3.13.18 and the Ubuntu 24.04 AVR packages
+(`gcc-avr` 1:7.3.0+Atmel3.7.0-1, `avr-libc` 1:2.0.0+Atmel3.7.0-1, `binutils-avr`
+2.26.20160125+Atmel3.7.0-2), the same as CI. Vector set SHA-256
+`570465ff7af898b7a8b7875a64a9a62c715279dc8417ee51b23792bb01169057`.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #44 | Actions API, run 49658761398 on `8ad6f45` | All jobs pass | PASS, five of five | CI |
+| Baseline, before any change | `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture`; `--test golden --test conformance` | Pass | PASS: 2; 2 and 4. The supported AVR harness measured text 2,778, data 322, bss 6 | Self |
+| Vectors written by hand are self-consistent | Python 3.13.18 `struct` and `hashlib`, run with `-I` | Every vector's bytes and every malformed cause match; the wire ID matches | PASS after correction: the first draft had three mistyped decimals (byte-order `uint64`, byte-order-negative `int64` and `uint64`); the check caught them and the corrected set passes 15 of 15 and 14 of 14 | Self |
+| Brief's regression commands | `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture`; `cargo test --locked -p neuradix-embedded-codegen --test golden --test conformance` | Pass | PASS: 3 (the device-vector harness: text 7,334, data 354, bss 169; estimated stack bound 543 B; no soft-float routine; the binary64 refusal the only error for both contracts); 2 and 4 | Self |
+| New tests | `cargo test --locked -p neuradix-embedded-codegen --test device_vectors -- --nocapture`; `--test mcu_nostd -- --ignored --nocapture` | Pass | PASS: 9, with 44 of 44 records matched in each of the four C++ runs and the Rust run; 1, three targets built | Self |
+| Vectors detect codec faults | One generator change at a time, run against `device_vectors` and the existing `wire_compatibility`, `cross_language`, `conformance` and `rust_projection`, then reverted with `git checkout` of the generator; `git diff` empty afterwards | Each change fails the new host test for its intended records | PASS, 12 of 12: big-endian encode, any `bool` octet, prefix peer comparison, float decode through `+ 0.0`, lax length (each in C++ and in Rust); C++ output cleared before the checks; C++ 64-bit fields through 32 bits. Only the intended records failed (listed in the WP-A03 note). The existing suites also caught every change | Self |
+| Format and lints | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS | Self |
+| Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`, counted per test line under each binary header | Pass | PASS: 614 passed, 0 failed, 7 ignored, in 98 test binaries and doc-test suites. Against M02.03's 605 and 5, the differences are the 9 `device_vectors` tests and the two new ignored gates | Self |
+| Ignored tests | `cargo test --locked --workspace -- --ignored --list` | Seven, each run by one CI job | PASS: the three `avr` tests, `mcu_nostd` and F6 to F8 | Self |
+| Documentation build | `cargo doc --locked --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` | No warning | PASS | Self |
+| Links, whitespace and privacy | A scripted check of relative links and anchors, including `<a name>` anchors, in the 6 changed Markdown files; `git diff --check` and a trailing-whitespace search of the new files; a search of the added lines for emails, names, currency symbols and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken among 356 relative links and anchors; whitespace clean; no match | Self |
+| `neuradix-python`; claim inventory | Not run locally: neither the Python crate nor the inventory changed | n/a | NOT RUN; CI runs both | n/a |
+| Automated adversarial review | Three reviewers (code, fixture, evidence and notes), each followed by a refuting verifier | Findings verified before they are applied | NOT RUN at recording time: still running when this commit was made; the follow-up records it | Automated |
+| CI on this branch | Run by the pull request's CI after this record was written | All five jobs pass | NOT RUN at recording time; see the pull request | CI |
+| AVR run-time stack; AVR vectors in a simulator; physical Uno vectors | Need a simulator or an authorised board, operator and procedure | n/a | NOT RUN. A simulator run would be labelled simulated, never physical. The board run belongs to M04.07 | n/a |
+| Independent Contracts/runtime review | Not yet requested | n/a | NOT RUN | Contracts/runtime |
+
+**Missing evidence:** the independent Contracts/runtime review of M02.04; vectors run on a physical
+Uno and the selected 32-bit board, with measured stack and timing (M04.05 to M04.07); the native MCU
+profile (WP-B04).
+
+
 ## Next step
 
 M02.02 is built with all its follow-ups. It closes when the independent Platform-lead review of
 M02.01 and M02.02 is complete; then reconcile the notes that still call the optional-tool audit
-open or partial (listed under M02.02). M02.03 is built, and RFC-0024 is Proposed. WP-A02 stays open
-until the independent Embedded review and adoption through design review; M02.11 and the M02
-decision record its status. The next step is
-**M02.04 · WP-A03 · Build independent device conformance vectors**: extend the independent fixtures
-for integer, bool and binary32 boundaries, byte order, malformed values and binary64 refusal on AVR;
-prepare a small board result format that M04 can consume; and never produce the expected values and
-the actual output through the same codec.
+open or partial (listed under M02.02). M02.03 is integrated, and RFC-0024 is Proposed. WP-A02 stays
+open until the independent Embedded review and adoption through design review; M02.11 and the M02
+decision record its status. M02.04 is built and in review; WP-A03 stays open until physical Uno
+vectors, measured stack and timing, and an independent review. The next step is
+**M02.05 · WP-A04 · Require reserved permissions at live startup**: trace every public path through
+the host and embedded actuator adapters and the reservation crate, reproduce the legacy grant
+before the first reserved grant, require durable generation reservation from the first live grant
+on both adapters, and keep viable offline callers on an explicit, documented compatibility path.

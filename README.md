@@ -81,8 +81,11 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo doc --locked --workspace --no-deps
 
-# Explicit AVR gate (compile/link and ABI rejection; requires AVR tools):
+# Explicit AVR gate (compile/link, ABI rejection and the device-vector harness build; requires AVR tools):
 cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture
+
+# Bare-metal build of the generated no_std codec and device-vector harness (requires the MCU targets):
+cargo test --locked -p neuradix-embedded-codegen --test mcu_nostd -- --ignored --nocapture
 ```
 
 ## CLI examples

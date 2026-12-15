@@ -135,7 +135,7 @@ For each package: open a bounded implementation PR referencing the WP ID, preser
 
 **Primary risk:** Host compiler conformance hiding AVR memory corruption.
 
-**Progress:** Uno numeric selection and actual AVR compile/link/rejection tests are integrated. Host boundary vectors pass. Physical Uno vectors, stack/timing measurements and the selected native MCU profile remain open.
+**Progress:** Uno numeric selection and actual AVR compile/link/rejection tests are integrated. Host boundary vectors pass. M02.04 (in review) adds [hand-written device vectors](implementation/WP-A03-Device-Conformance-Vectors.md), a C++ and Rust harness, the `NRXV1` board result format and a host checker; host runs match, and the AVR and bare-metal builds are compile-only. Physical Uno vectors, stack/timing measurements and the selected native MCU profile remain open.
 
 <a name="wp-a04"></a>
 

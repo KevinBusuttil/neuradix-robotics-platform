@@ -212,6 +212,8 @@ jobs:
           rustup component add llvm-tools
       - name: Build no_std actuator boundary and scan for heap allocator references
         run: timeout --signal=TERM --kill-after=5s 300s ./tools/ci/mcu_actuator.sh
+      - name: Build generated no_std codec and device vector harness for bare-metal targets
+        run: timeout --signal=TERM --kill-after=5s 300s cargo test --locked -p neuradix-embedded-codegen --test mcu_nostd -- --ignored --nocapture
 
   avr-codegen:
     name: Arduino Uno codec ABI
@@ -227,5 +229,6 @@ jobs:
           sudo apt-get install --no-install-recommends -y gcc-avr avr-libc binutils-avr
           avr-g++ --version
           avr-size --version
-      - name: Verify actual ATmega328P numeric ABI and supported scalar build
+          dpkg-query -W gcc-avr avr-libc binutils-avr
+      - name: Verify actual ATmega328P numeric ABI, binary64 refusal and device vector harness build
         run: cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture
