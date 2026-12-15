@@ -1,11 +1,12 @@
 # Guarded benchtop conveyor: reference system and trial specification
 
-**Status:** Draft proposal (M01.02). Nothing in this document is approved. The owner has not yet
-selected the reference application. The plan default remains an "instrumented motor/sensor rig or
-small mobile robot", and this conveyor is a motor/sensor rig variant offered for that choice.
-Response limits, repeat counts, calibration and the operating envelope stay unapproved until the
-responsible owner supplies them. No numeric value here is a pass criterion, and illustrative values
-are marked as such. Runtime behaviour is unchanged, and no Manufacturing driver is started.
+**Status:** Draft proposal (M01.02), revised after an independent review. Nothing in this document
+is approved. The owners have not yet selected the reference application. The plan default remains
+an "instrumented motor/sensor rig or small mobile robot", and this conveyor is a motor/sensor rig
+variant offered for that choice. Response limits, repeat counts, calibration and the operating
+envelope stay unapproved until the responsible owners supply them. No numeric value here is a pass
+criterion, and illustrative values are marked as such. Runtime behaviour is unchanged, and no
+Manufacturing driver is started.
 
 Related documents: [design-partner brief](M01-Design-Partner-Brief.md),
 [cause-separation notes](M01-Cause-Separation-Notes.md) and the
@@ -21,38 +22,55 @@ Gate C, it is a candidate physical counterpart for the Gazebo-independent simula
 ## 2. System overview
 
 ```text
- S1          S2          S3            through-beam part sensors on the conveyor
+ S1          S2          S3        through-beam part sensors
   |           |           |
-  +-----------+-----------+---> Uno R3: timestamps passages ---- USB serial ----+
-  |           |           |                                                     |
-  +-----------+-----------+---> reference recorder <--- belt encoder,           v
-                                 (ground truth)    <--- roller encoder,    Linux Edge:
-                                                   <--- driver enable/PWM, receipt, decision,
-                                                   <--- sync line          recording
-                                                                                |
- RP2040 board <------------------ USB serial: commands with validity -----------+
-   | driver enable and PWM, forward only
+  +-----------+-----------+--> Uno R3: timestamps passages; <== USB serial ==> Linux Edge:
+                               indicator LED under a lease     passages up,    receipt, decision,
+                                                               leases down     clock mapping,
+ sync pulse source (coded marker) --> Uno, RP2040, recorder                    recording
+                                                                                    |
+ RP2040 board <================ USB serial: drive commands with validity ===========+
+   ^ roller encoder, belt encoder, stop-chain status, driver fault
+   | one gated duty: driver enable and PWM, forward only; enable pulled to disabled
    v
- motor driver --> motor --> drive roller --> belt
+ motor driver --> motor --> drive roller --> belt <-- measuring wheel (belt encoder)
    ^
-   hardware stop chain: emergency stop and guard interlock remove motor power,
-   independently of every software component
+ hardware stop chain: emergency stop and guard interlock remove motor power independently
+ of every software component; a reset alone never restarts motion
+
+ reference recorder, inputs only: S1-S3, both encoders, enable, PWM, motor terminal voltage,
+ motor supply after the stop chain, stop-chain status, sync, belt-mark sensor, calibration
+ trigger and an optional Edge marker line
 ```
 
 ## 3. Components and identities to record
 
 | Item | Proposal | Record at bring-up | Status |
 |---|---|---|---|
-| Tiny board | Arduino Uno R3 (ATmega328P at 16 MHz) | Board revision, genuine or clone, USB-serial chip, bootloader, fuses, asset tag, toolchain | Planning default (NRX-PLAT-020) |
-| MCU board | Raspberry Pi Pico (RP2040, non-wireless) | Board revision, RP2040 silicon revision, flash part, bootloader, asset tag, toolchain | Planning default in the Embedded Plan; a change needs a recorded decision |
-| Edge host | A Linux computer with USB ports | Model, CPU, distribution, kernel, clock source, USB topology | Unresolved |
-| Reference recorder | A logic analyser with at least 10 inputs on one sample clock, at 1 MS/s or faster: three sensors, two quadrature encoders, enable, PWM and sync | Model, firmware, sample rate, channel map, input thresholds, capture software version | Unresolved |
+| Tiny board | Arduino Uno R3 (ATmega328P at 16 MHz) | Board revision, genuine or clone, USB-serial chip, bootloader, fuses, clock source, auto-reset behaviour, pin and interrupt allocation, asset tag, toolchain | Planning default (NRX-PLAT-020) |
+| MCU board | Raspberry Pi Pico (RP2040, non-wireless) | Board revision, RP2040 silicon revision, flash part, bootloader, power source, asset tag, toolchain | RP2040 is the Embedded Plan's planning default. The Pico board is this proposal's choice, pending selection. |
+| Edge host | A Linux computer with USB ports | Model, CPU, distribution, kernel, clock source, time-synchronisation service, USB topology | Unresolved |
+| Sync pulse source | A separate pulse generator with a coded start marker, such as a longer pulse every *N* pulses | Model, period, marker pattern, output level per destination | Unresolved |
+| Reference recorder | A logic analyser with at least 16 digital inputs on one sample clock, listed in section 2, one of them optional. Motor current, if recorded, needs an analog channel or a comparator. | Model, firmware, sample rate, channel map, input thresholds, isolation, capture software version | Unresolved |
 | Part sensors S1, S2, S3 | Through-beam optical sensors with digital outputs | Model, rated and measured response time, position, supply, output type, level matching | Unresolved |
-| Belt-contact encoder | Incremental encoder on an idler or measuring wheel that rides on the belt | Counts per revolution, measured wheel circumference, mounting | Unresolved |
+| Calibration reference | A trigger with a known, fast response at each beam position, read by the recorder | Method, response time and its uncertainty | Unresolved |
+| Belt-contact encoder | Incremental encoder on a measuring wheel that rides on the belt, read by the RP2040 and the recorder | Counts per revolution, measured wheel circumference, mounting | Unresolved |
+| Belt marks | Marks on the belt, read by a mark sensor on the recorder, to check the measuring wheel for slip | Mark spacing, belt length, sensor model | Unresolved |
 | Roller encoder | Incremental encoder on the motor shaft or the drive roller | Counts per revolution, gear ratio, measured effective roller radius | Unresolved |
-| Motor and driver | Low-voltage DC gear motor and a driver with hardware enable and PWM inputs | Models, supply voltage, current rating, fault output, braking behaviour when disabled | Unresolved |
-| Hardware stop chain | Emergency stop and guard interlock in series in the motor power path, with manual reset | Circuit drawing, components, approval record, functional test result | Design and approval required before any motion |
-| Conveyor | Benchtop belt conveyor with a fixed guard | Belt type, guard design, tensioner, drag device if used | Unresolved |
+| Motor and driver | Low-voltage DC gear motor and a driver with hardware enable and PWM inputs. An external pull holds enable at disabled. A direction input, if present, is wired to forward. | Models, supply voltage, current rating, fault output, enable polarity and pull, direction wiring, braking behaviour when disabled | Unresolved |
+| Hardware stop chain | Emergency stop and guard interlock in series in the motor power path. A manual reset cannot by itself restart motion. An auxiliary status contact is read by the RP2040 and the recorder. | Circuit drawing, components, restart-prevention method, approval record, functional test result | Design and approval required before any motion |
+| Conveyor | Benchtop belt conveyor with an interlocked movable guard, or a fixed guard with an interlocked access door. The part infeed is outside the guard. | Belt type, guard and door design, infeed, tensioner, drag device if used | Unresolved |
+
+**Electrical interface.** RP2040 inputs are 3.3 V and are not 5 V tolerant. The Uno uses 5 V logic,
+and a 3.3 V signal sits close to its input-high threshold. Each shared signal needs a recorded
+level-matching or buffering design. That covers sync, the sensors, both encoders, driver fault,
+stop-chain status, enable and PWM. Signals from the motor side reach the recorder through
+isolation or a divider. Recorder thresholds are set per channel.
+
+**Recorder sample rate.** At least 1 MS/s resolves sensor edges well below the Uno's 4 µs
+resolution. The encoders may need more. The rate follows from the fastest quadrature edge rate at
+the top of the envelope, with a stated minimum number of samples per edge. Check it again once the
+encoder resolutions are chosen.
 
 ## 4. Geometry and calibration quantities
 
@@ -65,9 +83,12 @@ value.
 | *D*12, *D*23 | Sensor spacings *x*2 − *x*1 and *x*3 − *x*2 | mm |
 | *r*d | Effective drive-roller radius under load | mm |
 | *r*m | Measuring-wheel radius | mm |
+| *c*m | Measuring-wheel counts per belt lap, checked against belt marks | counts |
 | *G* | Gear ratio from motor to drive roller | ratio |
 | *k*n | Normal belt-to-roller speed ratio, measured with no slip | ratio |
-| *t*s1, *t*s2, *t*s3 | Sensor response times, measured against the recorder | µs |
+| *f*(*u*) | Roller surface speed against selected duty *u* under nominal load | mm/s |
+| *t*s1, *t*s2, *t*s3 | Sensor response times, measured against the calibration reference | µs |
+| Clock rates | Uno and RP2040 clock rates and offsets against the recorder, from the sync line | ratio, µs |
 | *v* | Belt speed range for trials | mm/s |
 | Part | Dimensions, mass, base material | mm, g |
 | Tension | Belt tension setting and method | as recorded |
@@ -76,121 +97,232 @@ value.
 
 | Node | Inputs | Permitted outputs | Forbidden |
 |---|---|---|---|
-| Uno R3: passage observer | S1, S2, S3 and the sync line | Passage reports over serial. One indicator LED driven under a lease, so that B05 can show a local lease-expiry response without motion. | Any motor, driver or motion output |
-| RP2040: conveyor controller | Roller encoder, driver fault, sync line and commands from Edge | Driver enable and PWM duty, forward only, up to an owner-set maximum duty. Status reports. | Reverse drive. Any output without valid authority. Any path around the hardware stop chain. |
-| Linux Edge: coordinator | Uno passage reports and RP2040 status | Commands to the RP2040 only, validated under the integrated A04 rules | Direct hardware outputs. Any dependency on a cloud service or AI. |
-| Reference recorder | Sensor lines, both encoders, driver enable and PWM, and the sync line | None | Connection to the control software path |
-| Hardware stop chain | Emergency stop and guard interlock | Removes motor power | n/a |
+| Uno R3: passage observer | S1, S2, S3, the sync line and lease grants from Edge | Passage and sync reports over serial. One indicator LED under a lease from Edge, so that B05 can show a local lease-expiry response without motion. | Any motor, driver or motion output |
+| RP2040: conveyor controller | Roller encoder, belt encoder, stop-chain status, driver fault, sync line and commands from Edge | One gated duty from 0 to an owner-set maximum. The driver derives enable from it, with zero meaning disabled, and sets PWM. Status reports. | Reverse drive. Closed-loop speed control that changes the output without a command. Any output without valid authority. Any path around the hardware stop chain. |
+| Linux Edge: coordinator | Uno passage and sync reports and RP2040 status | Drive commands to the RP2040 and lease grants to the Uno, under the integrated A04 rules. Optionally, one marker line to the recorder only. | Any motor, driver or motion output. Any dependency on a cloud service, AI, ROS or Gazebo. |
+| Sync pulse source | None | Sync pulses to the Uno, the RP2040 and the recorder | Any other output |
+| Reference recorder | The inputs listed in section 2 | None | Any output, and any connection to the control software path |
+| Hardware stop chain | Emergency stop and guard interlock | Removes motor power. Reports its status to the RP2040 and the recorder. | Restarting motion on reset |
 
-**Safe state of the RP2040:** zero output with the driver disabled. It applies when authority
-expires, the link fails, the watchdog trips or a command is invalid. The owner approves this safe
-state and its required response time before any motion. The hardware stop chain does not depend on
-it.
+**Safe state of the RP2040.** The safe output is a selected duty of zero, which disables the driver.
+It applies when authority expires, the link fails, a command is invalid, the stop chain opens or
+the driver reports a fault. A disabled driver usually lets the belt coast, so the safe state is
+also a motion outcome: the belt stops within a stopping time and distance that the safety approver
+sets. If the approved choice is braking and braking needs an enabled driver, the safe output
+becomes that approved braking mode. The safety approver approves the safe state, its response time
+and the stopping time before any motion. The hardware stop chain does not depend on it.
 
-**Command validity:** commands follow the integrated A04 rules. Each carries holder and capability
-identity, the current generation, a strictly increasing sequence, and a source time and deadline on
-a provisioned shared timeline. The RP2040 evaluates them on its own trusted local time. The A04.4
-board generation store and the shared timeline between Edge and the RP2040 remain B04 and B03 work.
+**Independent of firmware.** The safe state must not need running firmware. An external pull holds
+the driver enable at disabled whenever the RP2040 is unpowered, in reset, in its bootloader, being
+flashed or stalled. A watchdog trip resets the chip, so during reset this hardware default, not the
+firmware, provides the safe state. The driver's direction input, if it has one, is wired to forward.
+
+**Restart prevention.** When the stop chain opens, the RP2040 enters its safe state, latches it and
+drops its current grant. Only a new grant with a greater generation can then authorise output. A
+stop-chain reset or a closed guard never restarts the belt by itself. Motion resumes only after the
+reset and a separate, deliberate start under the procedure. The safety approver decides whether the
+stop chain also needs a hardware start circuit. No current code reads a stop-chain input; the latch
+is B04 work.
+
+**Command validity and limits.** Drive commands carry a duty, not a speed. The A08 gate limits it
+to 0 to the owner-set maximum. Forward-only is therefore the gate's minimum, and the maximum is
+enforced on the gated value itself. Control is open loop: the RP2040 never changes duty without a
+command, so a slow drive stays visible. Edge turns a desired belt speed into a duty with the T0
+calibration *f*(*u*). That conversion is not trusted to enforce limits. Commands and leases follow
+the integrated A04 rules. Each carries holder and capability identity, the current generation, a
+strictly increasing sequence, and a source time and deadline on a provisioned shared timeline. Each
+board evaluates them on its own trusted local time. Work outstanding:
+
+- B04: the A04.4 board generation store.
+- B03: the shared timeline between Edge and each board.
+- A08 follow-up: making reserved generations mandatory for live execution.
+- B05: an AVR C/C++ command gate for the Uno's lease. None exists yet.
+
+**Trusted boundary.** The validity fields are not authentication, and numeric identities are not
+credentials. The Edge host and both USB links are trusted, not authenticated. Only the coordinator
+process opens the Uno and RP2040 serial ports and receives the current generations. The RP2040
+binding runs in live execution mode. Studio, replay, simulation and other tools cannot open those
+ports. A hardware-in-the-loop run either isolates motor power or replaces the motor driver. The
+RP2040 firmware holds the only handle to the enable and PWM pins. Graph roles, simulation, replay
+and UI requests cannot bypass this local physical authority.
 
 ## 6. The five time points
 
-Every trial record keeps these five points distinct. No time point may be inferred from another
-without a recorded clock relation.
+Every trial record keeps these five points distinct. Event time and driver response each have two
+instants. No time point may be inferred from another without a recorded clock relation.
 
 | Point | Definition | System under test | Ground truth |
 |---|---|---|---|
-| Event time | The part edge crosses a sensor beam, and the sensor output changes | Uno timestamp in the input interrupt, from `micros()` with 4 µs resolution. The 32-bit counter wraps after about 71.6 minutes. | Recorder edge on the sensor line |
-| Receipt time | Edge decodes the report frame | Edge monotonic clock at frame decode | Edge clock only. A recorder marker needs an Edge output line, which is unresolved. |
+| Event time: beam crossing | The part edge physically crosses a sensor beam | Not observed directly | Sensor output change minus the calibrated response time *t*s, checked against arrival at S3 |
+| Event time: sensor output change | The sensor output changes | Uno timestamp in an input interrupt or input capture, from `micros()` with 4 µs resolution. The 32-bit counter wraps after about 71.6 minutes. | Recorder edge on the sensor line |
+| Receipt time | Edge decodes the report frame | Edge monotonic clock at frame decode | Edge clock only, unless the optional Edge marker line is fitted |
 | Command decision | Edge decides a command and records its identity, linked to the triggering reports | Edge monotonic clock | Edge clock only |
-| Driver response | The RP2040 changes the driver enable or PWM output for an accepted command | RP2040 64-bit microsecond timer, logged with the command identity | Recorder edge on the enable or PWM line |
-| Actual motion | Roller and belt speed change in response | RP2040 roller-encoder counts | Recorder roller and belt encoder counts |
+| Driver response: controller output | The RP2040 changes the enable or PWM output for an accepted command | RP2040 64-bit microsecond timer, logged with the command identity | Recorder edge on the enable or PWM line. A duty change takes effect at the next PWM period boundary, so the logged write and this edge can differ by up to one PWM period. |
+| Driver response: driver output | The driver changes the voltage at the motor terminals | Not observed | Recorder channel on the motor terminal voltage |
+| Actual motion | Roller and belt speed change in response, and the belt stops when commanded or when power is removed | RP2040 roller and belt encoder counts | Recorder roller and belt encoder counts, and the belt-mark sensor |
 
-**Clock relations.** Each board timestamps on its own clock. The reference recorder is the common
-timebase for ground truth. A sync line, pulsed at a fixed period by the recorder or a separate pulse
-source, is timestamped by the Uno, the RP2040 and the recorder. That gives offset and drift between
-those clocks. Relating the Edge clock to the Uno clock needs a B03 mapping with rollover, reboot
-epoch and uncertainty. Until that mapping exists, the report delay is measured differentially: the
-receipt-time transit minus the event-time transit.
+**Clock relations.** Each board timestamps on its own clock, and the recorder is the common timebase
+for ground truth. The separate pulse source drives the sync line with a coded start marker, so each
+pulse can be identified after a reboot or a missed pulse. The Uno, the RP2040 and the recorder
+timestamp it, which gives offset and rate between those three clocks. Edge is not on the sync line.
+Relating the Edge clock to the Uno clock needs a B03 mapping with rollover, reboot epoch and
+uncertainty. A mapping estimated over the same serial link absorbs the constant part of the report
+delay into its offset. It can therefore measure changes in report delay but not the baseline delay.
+The baseline needs the optional Edge marker line.
 
-**Sensor response.** The sensor's own response time lies before both the Uno timestamp and the
-recorder edge. Calibration measures it against a reference trigger, because a change in it is the
-late-detection case.
+**Differential report delay.** Until a mapping exists, measure the change in report delay
+differentially: the S1-to-S2 receipt-time transit minus the S1-to-S2 event-time transit. This
+equals the S2 report delay minus the S1 report delay. Before differencing, rescale Uno intervals to
+recorder time with the sync-derived rate. Edge time drifts too: record `CLOCK_MONOTONIC_RAW`, or
+estimate the Edge rate from the long-run relation between receipt times and rescaled event times.
+Without rate correction, the error is about the transit multiplied by the rate difference. For
+example, a rate difference of 0.5% over a 3 s transit gives 15 ms. State the residual uncertainty
+and keep it below the smallest delay change the trials must resolve, which the test/control owner
+sets.
+
+**Belt position at passages.** The RP2040 counts the belt encoder and reports counts with RP2040
+timestamps. Edge maps those to Uno event times through the shared sync line and interpolates the
+belt position at each passage. That meets notes condition 4 through a recorded clock relation, with
+an error of belt speed multiplied by the mapping uncertainty. The recorder captures the same encoder
+independently.
+
+**Sensor response.** The sensor's own response time lies between the beam crossing and both the
+Uno timestamp and the recorder edge. The recorder therefore cannot show a late detection on its
+own, because the Uno and the recorder agree, both late. T0 measures each sensor's response time
+against the calibration reference. During trials, late detection at S2 shows as a late S2 output
+with on-time arrival at S3.
+
+**Uno inputs and reset.** The ATmega328P has two external interrupt pins and one input-capture
+input. Other inputs need pin-change interrupts, which are shared per port and decoded in software.
+Record the pin allocation and interrupt type for S1 to S3 and sync. Set minimum sensor and sync
+pulse widths above the worst-case interrupt latency. On an Uno R3, opening the USB serial port
+normally resets the ATmega328P. Record whether this auto-reset is disabled. Each node keeps a boot
+epoch in non-volatile memory and increments it on every boot.
 
 ## 7. Scenario traces
 
 The values below are **illustrative only**. They show how the measurements separate the cases and
-are not a proposed envelope. They use *D*12 = *D*23 = 300 mm, a belt speed of 100 mm/s, a normal
-report delay of 5 ms and *k*n = 1.00. The delayed report adds 200 ms to the S2 report only. In the
-slip case, the belt moves at 90% of the roller surface speed from before S1 until after S3.
+are not a proposed envelope. They assume:
+
+- *D*12 = *D*23 = 300 mm.
+- A roller surface speed of 100 mm/s, and *k*n = 1.00, so the normal belt speed equals the roller
+  speed.
+- A report delay of 5 ms at every sensor. The delayed report adds 200 ms to the S2 report only.
+- In the slip case, the belt moves at 90% of the roller surface speed from before S1 until after S3.
+- Clock rates are already corrected as described in section 6.
 
 | Measurement | Normal transit | Delayed report | Belt slip |
 |---|---|---|---|
 | S1 to S2 transit from Uno event times | 3.000 s | 3.000 s | 3.333 s |
 | S1 to S2 transit from Edge receipt times | 3.000 s | 3.200 s | 3.333 s |
-| S2 report delay, receipt minus event | 5 ms | 205 ms | 5 ms |
+| S2 minus S1 report delay, differential (section 6) | 0 ms | 200 ms | 0 ms |
 | Roller surface speed, from the roller encoder | 100 mm/s | 100 mm/s | 100 mm/s |
 | Belt speed, from the belt-contact encoder | 100 mm/s | 100 mm/s | 90 mm/s |
 | Belt-to-roller ratio against *k*n | 1.00 | 1.00 | 0.90 |
-| Belt travel between event times | 300 mm | 300 mm | 300 mm |
-| Belt travel between receipt times | 300 mm | 320 mm | 300 mm |
-| S2 to S3 transit from Uno event times | 3.000 s | 3.000 s | 3.333 s |
+| Belt travel between S1 and S2 event times | 300 mm | 300 mm | 300 mm |
+| Belt travel between S1 and S2 receipt times, as a receipt-time detector would compute it | 300 mm | 320 mm | 300 mm |
+| S1 to S3 transit from Uno event times | 6.000 s | 6.000 s | 6.667 s |
 | Uno S2 timestamp against recorder S2 edge, after clock mapping | Agree | Agree | Agree |
+
+The absolute report delay, 5 ms normally and 205 ms when delayed, needs the optional Edge marker
+line. A mapping derived over the serial link gives only the change. The receipt-time travel row
+needs belt counts on the Edge timeline, which requires the Edge-to-RP2040 relation from B03.
 
 **How the cases separate:**
 
-- **Delayed report against slip:** event-time transit and report delay differ, so each needs only
-  the Uno timestamps and the Edge receipt times. Receipt times alone show a late part in both cases.
-  Belt travel between receipt times would also misread the delayed report as part slip.
+- **Delayed report against slip:** the event-time transit and the differential delay differ, so
+  each needs only the Uno timestamps and the Edge receipt times. At S2, receipt times alone show a
+  late part in both cases. Belt travel between receipt times would also misread the delayed report
+  as part slip.
 - **Belt slip against part slip:** belt slip lowers the belt-to-roller ratio while belt travel
   equals *D*12. Part slip keeps the ratio and gives more than *D*12.
-- **Part slip against late detection:** part slip stays late at S3; late detection does not.
-- **Drive ran slow:** the roller surface speed falls below the commanded speed while the ratio stays
-  normal.
+- **Part slip against late detection:** judge arrival at S3 against the S1-based schedule. Part slip
+  stays late, and late detection at S2 does not. Use the S1-to-S3 transit, not the S2-to-S3
+  transit. Part slip confined to S1–S2 leaves the S2-to-S3 transit nominal, and late detection at
+  S2 shortens it.
+- **Drive ran slow:** the roller surface speed falls below *f*(*u*) for the selected duty, while the
+  ratio stays normal.
 
-**Decision consequence.** If the Edge late-part detector used receipt times, the delayed report
-would raise a false alarm. Any resulting stop command could then be measured through command
-decision, driver response and actual motion. The trials compare detectors that use event times and
-receipt times, so the rig measures the cost of a wrong decision.
+The platform under test makes every separation above from its own channels: Uno event times, Edge
+receipt times, and RP2040 roller and belt counts. The recorder checks each one independently. It
+alone shows timestamp errors, such as interrupt latency.
+
+**Decision consequence.** A late-part alarm is a timeout on a missing S2 report, and a missing
+report can only be judged on Edge receipt time. A detector that uses event times therefore needs a
+declared maximum report wait, which the test/control owner sets. It waits up to that bound, then
+judges lateness from the event time. A report delayed beyond the wait still raises the alarm. A
+detector that uses receipt times raises a false alarm whenever a report is delayed beyond its
+margin. The trials compare the two detectors and measure the false-alarm rate and the added
+decision latency. Any resulting stop command is followed through command decision, controller
+output, driver output and actual motion, so the rig measures the cost of a wrong decision.
 
 **Missing measurement, by configuration:**
 
 | Configuration | Cases that cannot be separated | Missing measurement |
 |---|---|---|
-| Edge receipt times only | Delayed report and every physical case | Sensor-side event timestamps |
+| Edge receipt times in place of Uno event times, all else present | Delayed report and late detection at S2. Delayed report and part slip until the part reaches S3. | Sensor-side event timestamps |
 | No belt-contact encoder | Belt slip and part slip | Belt-contact encoder |
+| No belt-mark check | A slipping measuring wheel and belt slip | Belt marks checked against the measuring wheel |
 | No S3 | Part slip and late detection | A later detection point |
 | No roller encoder | Belt slip and drive ran slow | Measured roller speed |
-| No reference recorder | Uno timestamp errors, such as interrupt latency, against true event times | Independent ground truth |
+| No reference recorder | Uno and RP2040 timestamp errors, such as interrupt latency, against independent edges. Driver-output and stop timing in T7 and T8. | Independent ground truth |
 
-With all five measurements present, the five cases in the
+With every measurement present, including the belt-mark check, the five cases in the
 [cause-separation notes](M01-Cause-Separation-Notes.md) have distinct signatures.
 
 ## 8. Trial structure
 
 Each trial lists preconditions, procedure, measurements and expected signature. The pass criterion
-and repeat count are left for the owner: no trial passes against an unfilled threshold.
+and repeat count are left for the owners: no trial passes against an unfilled threshold. T7 and T8
+report the controller-output time and the motion-stop time separately.
 
 | ID | Trial | Fault creation | Expected signature | Pass criterion and repeats |
 |---|---|---|---|---|
-| T0 | Calibration | None | Values for section 4 and clock relations | Owner to set |
+| T0 | Calibration | None | Values for section 4, sensor response times against the calibration reference, measuring-wheel counts per lap against belt marks, and clock rates and offsets | Owner to set |
 | T1 | Normal transit | None | Nominal on every row | Owner to set |
-| T2 | Delayed report | Delay inserted in the S2 report path after the Uno timestamp; method unresolved | Delayed-report column | Owner to set |
-| T3 | Belt slip | Reduced tension or a controlled drag; method unresolved | Belt-slip column | Owner to set |
-| T4 | Part slip | Method unresolved | Part slip in the notes | Owner to set |
+| T2 | Delayed report | Delay inserted in the S2 report path after the Uno timestamp; method unresolved | Delayed-report column, and the decisions of both detectors | Owner to set |
+| T3 | Belt slip | Reduced tension or a controlled drag, set up with the stop chain open or applied from outside the guard; method unresolved | Belt-slip column, with the belt-mark check repeated | Owner to set |
+| T4 | Part slip | Method unresolved; set up with the stop chain open | Part slip in the notes, with the belt-mark check repeated | Owner to set |
 | T5 | Late detection | Changed sensor response or trigger point; method unresolved | Late detection in the notes | Owner to set |
-| T6 | Drive ran slow | Commanded ramp or current limit | Drive ran slow in the notes | Owner to set |
-| T7 | Authority and link faults | Expired, stale and duplicate commands, link loss, RP2040 reboot, Uno timer wrap | Safe state within the approved response time; no expired command revived | Owner to set |
-| T8 | Hardware stop | Emergency stop and guard opening during motion | Motor power removed without software | Owner to set |
+| T6 | Drive ran slow | Commanded ramp or driver current limit | Roller speed below *f*(*u*) with a normal ratio | Owner to set |
+| T7 | Authority, link and power faults | See the list below | See the list below | Owner to set |
+| T8 | Hardware stop | Emergency stop and guard opening during motion. Stop-chain reset and guard closing while Edge still sends valid commands. | Motor power removed without software. Belt stopped within the approved stopping time. RP2040 safe state latched. No motion on reset or guard closing until a separate start. | Owner to set |
+
+**T7 faults:**
+
+- Expired, stale, duplicate, future-skewed and non-finite commands.
+- Negative and over-maximum duty.
+- Wrong generation and unknown binding.
+- Link loss, and reconnection that replays old commands.
+- RP2040 reboot. RP2040 unpowered, USB unplugged and bootloader entry.
+- RP2040 timer rollover. Its 64-bit timer never rolls over in practice, so this needs an approved
+  test hook that injects a start value. Without one, record the gap.
+- Uno reset on host reconnect, and Uno timer wrap.
+- Driver fault.
+
+**T7 expected signature:**
+
+- No output from an invalid or old command, and no expired grant revived.
+- Safe output within the approved response time.
+- No motion while the RP2040 is unpowered, in reset or in its bootloader.
+- The Uno LED turns off when its lease expires.
+- Passages lost during an Uno reset show as a gap with a new boot epoch.
 
 **Before any motion:**
 
-- An authorised target, a responsible operator and an approved procedure.
+- An authorised target, the responsible operator and an approved procedure.
 - Agreed limits, protections and independent observation.
 - Stop criteria.
+- The hardware stop chain approved and functionally tested, including restart prevention.
+- The safe state, its response time and the stopping time approved by the safety approver.
+- Firmware identities recorded and verified.
 
-Stop the affected trial on unexplained motion, a missed limit or loss of observation. Flashing
-either board also needs a specifically authorised target. Simulation runs of these trials belong to
-M05 and do not replace physical results.
+Flashing, physical trials and fault injection on real equipment need a specifically authorised
+target, the responsible operator and an approved procedure. Keep the stop chain open while flashing
+the RP2040 and during its first boot. Record and verify the firmware identity before restoring
+motor power. The flashing tool runs outside the coordinator's permissions. Stop the affected trial
+on unexplained motion, a missed limit or loss of observation. Simulation runs of these trials belong
+to M05 and do not replace physical results.
 
 ## 9. Project specification
 
@@ -199,16 +331,18 @@ syntax. Units are explicit. No channel uses binary64, which the Uno rejects.
 
 | Component | Target | Role | Existing foundation and status |
 |---|---|---|---|
-| `passage_observer` | Uno R3, generated static C++ | Timestamps S1 to S3 and sync pulses, and publishes passages | Generated C++ and AVR ABI checks exist. Firmware and physical execution remain B05. |
-| `conveyor_drive` | RP2040, `no_std` Rust | Owns the driver behind the A08 permission boundary, applies validated commands and reports status | The embedded actuator adapter and command validity exist. The board package, generation store and physical response remain B04. |
-| `coordinator` | Linux Edge | Detects late parts from event times, decides commands and records all channels | The reference gateway and bounded MCAP recording exist. Sessions and the executable Edge graph remain B06 and B07. |
+| `passage_observer` | Uno R3, generated static C++ | Timestamps S1 to S3 and sync pulses, publishes passages and drives the indicator LED under a lease | Generated C++ and AVR ABI checks exist. No AVR C/C++ command gate exists. Firmware, the lease gate and physical execution remain B05. |
+| `conveyor_drive` | RP2040, `no_std` Rust | Owns the driver behind the A08 permission boundary, applies validated duty commands, counts both encoders, reads the stop-chain status and reports status | The embedded actuator adapter (A08), with a board-independent duty-cycle stand-in driver, and command validity (A04) exist. The board package, generation store, stop-chain latch and physical response remain B04. |
+| `coordinator` | Linux Edge | Detects late parts from event times with a declared maximum report wait, decides commands, maps clocks and records all channels | A reference host gateway (WP-A02.5, merged in PR #34) routes simulated frames to generated decoders. It opens no serial port and has no link session. Bounded MCAP recording exists. Serial sessions and the executable Edge graph remain B06 and B07. |
 
-| Channel | Producer | Fields and units |
+| Channel | Producer and consumer | Fields and units |
 |---|---|---|
-| `passage` | Uno | Sensor ID (u8); sequence (u32); event time in µs on the Uno clock (u32, wrapping); boot epoch (u16) |
-| `sync` | Uno and RP2040 | Node ID (u8); pulse count (u32); local timestamp in µs |
-| `drive_command` | Edge | Belt speed setpoint in mm/s (f32), with the A04 validity fields from section 5 |
-| `drive_status` | RP2040 | Applied duty (f32, 0 to 1); roller counts (i32); timestamp in µs on the RP2040 clock (u64); state (u8); last accepted command sequence |
+| `passage` | Uno to Edge | Sensor ID (u8); boot epoch (u16); sequence (u32); event time in µs on the Uno clock (u32, wrapping) |
+| `sync_uno` | Uno to Edge | Boot epoch (u16); marker count (u32); pulse index since the marker (u16); timestamp in µs on the Uno clock (u32, wrapping) |
+| `uno_lease` | Edge to Uno | LED state (u8, 0 or 1), with the A04 validity fields from section 5 |
+| `drive_command` | Edge to RP2040 | Duty (f32, gate limits 0 to the owner-set maximum), with the A04 validity fields from section 5 |
+| `sync_rp2040` | RP2040 to Edge | Boot epoch (u16); marker count (u32); pulse index since the marker (u16); timestamp in µs on the RP2040 clock (u64) |
+| `drive_status` | RP2040 to Edge | Boot epoch (u16); timestamp in µs on the RP2040 clock (u64); selected duty (f32); driver-call acknowledgement (u8: none, ok or error), which is not physical state; state (u8); stop-chain status (u8); last accepted command sequence (u64); roller counts (i32); belt counts (i32) |
 
 The reference recorder is not part of the control graph. Its captures are imported as evidence with
 their own identities.
@@ -217,12 +351,12 @@ their own identities.
 
 | Role | Responsibility | Status |
 |---|---|---|
-| Product owner | Selects the reference application and approves this specification | To be named |
-| Platform lead | Gate A and B scope, and RFC decisions | To be named |
-| Test/control owner | Envelope, calibration, thresholds, repeat counts and the simulation contract | To be named |
+| Product owner | Confirms the M01 decision inputs, including access to the named rig and boards, and approves this specification | To be named |
+| Platform lead | With the test/control owner, records what the simulation contract requires: the reference application, named rig and boards, envelope, calibration, repeat counts and thresholds. Also Gate A and B scope, and RFC decisions. | To be named |
+| Test/control owner | With the platform lead, the records above. Also the simulation contract, trial thresholds and the maximum report wait. | To be named |
 | Rig custodian | Holds the rig, boards and instruments, and controls access | To be named |
 | Responsible operator | Runs physical trials under the approved procedure | To be named |
-| Safety approver | Approves the guard, the hardware stop chain, the safe state and the procedure | To be named |
+| Safety approver | Approves the guard and access door, the hardware stop chain and restart prevention, the safe state, its response time, the stopping time and the procedure | To be named |
 
 The rig location, storage, access scheduling and any remote access are unresolved. Remote access to
 a powered rig is excluded unless the procedure approves it.
@@ -230,18 +364,24 @@ a powered rig is excluded unless the procedure approves it.
 ## 11. Unresolved decisions
 
 1. Reference application: this conveyor, the default motor/sensor rig or a small mobile robot.
-2. Edge host model, reference recorder model and sample rate.
-3. Motor, driver, supply voltage, braking behaviour and maximum duty.
-4. Sensor model, response time, and level matching to the 5 V Uno and the recorder.
-5. Encoder resolutions and the measuring-wheel design.
-6. Geometry, operating envelope and part set.
-7. Safe-state response time, stop criteria and the T7 fault limits.
-8. Methods for creating a delayed report, belt slip, part slip and late detection.
-9. The shared timeline between Edge and the RP2040, and the Edge-to-Uno clock mapping (B03).
-10. Whether Edge has an output line for receipt markers on the recorder.
-11. Calibration methods, repeat counts and numerical thresholds for each trial.
-12. Hardware stop chain design and approval, and guard design.
-13. Rig location, custody and access.
+2. Edge host model, and the reference recorder's model, channel count and sample rate.
+3. Motor, driver, supply voltage, maximum duty, and coasting or braking in the safe state.
+4. Sensor model, response time and the calibration reference.
+5. Encoder resolutions, the measuring-wheel design and the belt marks.
+6. The electrical interface of every shared signal: level matching for 5 V Uno and 3.3 V RP2040
+   inputs, and isolation of motor-side signals to the recorder.
+7. Geometry, operating envelope and part set, including the infeed.
+8. Safe-state response time, stopping time and distance, stop criteria and the T7 fault limits.
+9. Methods for creating a delayed report, belt slip, part slip and late detection.
+10. The shared timeline between Edge and each board, and the Edge-to-Uno clock mapping (B03).
+11. Whether Edge has a marker line to the recorder.
+12. The maximum report wait for the event-time detector.
+13. Calibration methods, repeat counts and numerical thresholds for each trial.
+14. The hardware stop chain, restart prevention, and guard and access-door design, with their
+    approval.
+15. Uno pin allocation, interrupt types, minimum pulse widths and auto-reset handling.
+16. The RP2040 power source, the enable polarity and pull, and the timer-rollover test hook.
+17. Rig location, custody and access.
 
 ## 12. RI-01 questions for the Manufacturing integration
 
@@ -272,10 +412,9 @@ This specification supplies inputs only. It provides no acceptance evidence.
 
 | Check | What this specification supplies |
 |---|---|
-| ACC-01 | A project with no cloud, AI or Gazebo dependency |
+| ACC-01 | A project with no cloud, AI, ROS or Gazebo dependency |
 | ACC-02 | Named Uno and RP2040 boards, identities to record and binary64-free channels |
-| ACC-05 | Command validity, safe state and the T7 fault trials |
-| ACC-06 | The physical behaviour the virtual counterpart must model: slip, sensor response and report delay |
+| ACC-05 | Command validity, the safe state and the T7 trials: expired, stale, duplicate, future-skewed, non-finite and invalid-range commands, device reboot and timer rollover. RP2040 rollover needs an approved test hook. |
+| ACC-06 | The physical behaviour the virtual counterpart must model: slip, sensor response, report delay, and coasting or braking |
 | ACC-10 | The configuration that Studio and the CLI will later edit and inspect |
-| ACC-12 | Link loss and reboot trials in T7 |
 | ACC-16 | No claim of support for any board, rig or adapter |

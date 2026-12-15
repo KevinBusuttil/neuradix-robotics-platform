@@ -22,7 +22,7 @@ Step counts measure how work is organised, not percentage complete.
 | ID | Step | Implementation | Integration | Acceptance | Owner | Next |
 |---|---|---|---|---|---|---|
 | M01.01 | Draft an offer someone can evaluate | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: product-lead review and customer interviews | Product lead, to be named | M01.02 |
-| M01.02 | Specify one measurable reference system | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: owner selection and approvals | Test/control owner, to be named | M01.03 |
+| M01.02 | Specify one measurable reference system | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: owner selection and approvals | Platform lead and test/control owner, to be named; product owner confirms | M01.03 |
 | M01 | Milestone decision | n/a | n/a | Open, see below | Product owner, to be named | n/a |
 
 ## M01.01 · Draft an offer someone can evaluate
@@ -107,57 +107,70 @@ Recorded 15 December 2026 on the same branch as M01.01 (PR #36), with `main` at 
 proposes a guarded benchtop conveyor with these parts:
 
 - An Uno R3 that observes passage times.
-- A Raspberry Pi Pico (RP2040) for local conveyor control.
+- An RP2040 board for local conveyor control. The Raspberry Pi Pico is proposed, pending selection.
 - Linux Edge for coordination.
-- A belt-contact encoder as the independent motion reference, with a separate reference recorder
-  as ground truth.
+- A belt-contact encoder as the independent motion reference, read by the RP2040 and checked
+  against belt marks, with a separate reference recorder as ground truth.
 
 It also covers:
 
 - The difference between event time, receipt time, command decision, driver response and actual
-  motion.
-- Board identities to record, geometry, sensors, permitted outputs and the safe state.
-- Ownership, access and 13 unresolved decisions.
+  motion. Beam crossing is separated from sensor output, and controller output from driver output.
+- Board identities to record, geometry, sensors, the electrical interface and permitted outputs.
+- A safe state that holds without firmware, restart prevention after a stop, and the trusted
+  boundary.
+- Ownership, access and 17 unresolved decisions.
 - The RI-01 machine, robot or cell, owner and adapter-cost questions.
 
 **Scenario trace.** The specification traces normal transit, a delayed report and real belt slip
-through every measurement, using illustrative values that are not an envelope. It states the
-missing measurement for each reduced configuration. Without a belt-contact encoder, belt slip and
-part slip cannot be separated. Without S3, part slip and late detection cannot be separated.
+through every measurement, using illustrative values that are not an envelope. Every traced value
+is one the specified rig can measure, or is marked with the extra relation it needs. For each
+reduced configuration it states the missing measurement:
+
+- Without a belt-contact encoder, belt slip and part slip cannot be separated.
+- Without a belt-mark check, a slipping measuring wheel looks like belt slip.
+- Without S3, part slip and late detection cannot be separated.
+- With receipt times in place of event times, a delayed report and late detection at S2 cannot be
+  separated.
 
 **Left unapproved:**
 
 - Response limits, repeat counts, calibration and the operating envelope.
-- The safe-state response time, and the hardware stop chain and guard design.
+- The safe-state response time, the stopping time, the maximum report wait, the hardware stop
+  chain and restart prevention, and the guard design.
 - The trial fault-creation methods.
 
 No trial can pass against an unfilled threshold. No Manufacturing driver or adapter was started.
 
-**Checks traced:**
+**Checks traced** (none of these traces is acceptance evidence):
 
+- **ACC-01:** no cloud, AI, ROS or Gazebo dependency.
 - **ACC-02:** named boards, identities to record and binary64-free channels.
-- **ACC-05 and ACC-12:** command validity under the integrated A04 rules, the safe state and the T7
-  authority and link-fault trials.
+- **ACC-05:** command validity under the integrated A04 rules, the safe state, and the T7 trials
+  with every ACC-05 command fault, device reboot and timer rollover.
 - **ACC-06:** the physical behaviour the virtual counterpart must model.
-- **ACC-01, ACC-10 and ACC-16:** no cloud, AI or Gazebo dependency, and no support claim.
-- None of these traces is acceptance evidence.
+- **ACC-10:** the configuration that Studio and the CLI will later edit and inspect.
+- **ACC-16:** no claim of support for any board, rig or adapter.
 
-**Verification.** These checks ran on the working tree based on `a45e91c`.
+**Verification.** These checks ran on the working tree based on `4b0b141`.
 
 | Check | Method | Result | Reviewer |
 |---|---|---|---|
 | Whitespace | `git diff --check` | PASS | Self |
 | Links and anchors | Scripted check of relative targets and heading anchors | PASS, 0 broken | Self |
-| Scenario trace arithmetic | Recomputed every traced value from spacing, speed, delay and slip ratio in a script | PASS, 12 values | Self |
-| Content against the M01.02 instructions | Independent review | NOT RUN: in progress | Automated, not the owner |
-| Owner approval of the specification | Not yet requested | NOT RUN | Product owner and test/control owner |
+| Scenario trace arithmetic | Recomputed, in a script, the 27 numeric cells of the section 7 trace, the 2 absolute delays, the timer wrap and the drift example | PASS, 31 values | Self |
+| Recorder channel count | Counted the inputs listed in section 2 | PASS, 16 | Self |
+| Independent review of `4b0b141` | Two lenses: compliance and measurement; safety, authority and claims | 39 findings: 1 blocker, 24 major, 14 minor. All verified and applied. The blocker was an unexpected restart after a stop-chain reset. | Automated, not the owner |
+| Re-review of the revision | Fix confirmation and a fresh regression pass | NOT RUN: in progress | Automated, not the owner |
+| Owner approval of the specification | Not yet requested | NOT RUN | Product owner, platform lead, test/control owner and safety approver |
 
 **Missing evidence:**
 
-- The owner's selection of the reference application.
+- The owners' selection of the reference application.
 - Named owners for each role in section 10.
-- Approved limits, envelope, calibration and repeat counts.
-- An approved hardware stop chain, safe state and procedure.
+- Approved limits, envelope, calibration, repeat counts and maximum report wait.
+- An approved hardware stop chain with restart prevention, safe state, stopping time and procedure.
+- Board revisions and component identities from section 3, recorded at bring-up.
 - Rig and board access.
 
 To rerun, the owners answer the unresolved decisions in section 11. M01.02 is then revised once,
