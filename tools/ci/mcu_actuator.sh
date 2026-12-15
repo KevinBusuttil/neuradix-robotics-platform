@@ -49,12 +49,22 @@ for target in "${targets[@]}"; do
     rlib=$(readlink -f "$rlib")
     (cd "$dir/$lib" && ar x "$rlib")
   done
-  if "$nm" -u "$dir"/*/*.o 2>/dev/null | grep -Ei '__rust_(alloc|dealloc|realloc)|__rdl_|__rg_'; then
+  # Heap-allocator gate. Undefined symbols are captured first so an llvm-nm
+  # failure aborts (set -e), even one that already printed a match: a pipe into
+  # `grep` under pipefail would read it as "no references". Its errors stay in
+  # the log. At least one undefined-symbol line proves the listing is not empty.
+  undefined=$("$nm" -u "$dir"/*/*.o)
+  grep -qE '^ *U ' <<<"$undefined" \
+    || { echo "no undefined symbols listed for $target; allocator scan is blind" >&2; exit 1; }
+  if grep -Ei '__rust_(alloc|dealloc|realloc)|__rdl_|__rg_' <<<"$undefined"; then
     echo "heap allocator reference found for $target" >&2
     exit 1
   fi
   echo "no heap allocator references"
-  "$nm" -C "$dir"/neuradix_embedded_transport/*.o | grep -q 'channel..manifest_digest\|channel::manifest_digest' \
+  # Captured first too: `grep -q` stops reading at its first match, so in a pipe
+  # under pipefail llvm-nm could fail on SIGPIPE and fail a check that passed.
+  transport_syms=$("$nm" -C "$dir"/neuradix_embedded_transport/*.o)
+  grep -q 'channel..manifest_digest\|channel::manifest_digest' <<<"$transport_syms" \
     || { echo "manifest digest check not compiled for $target; scan is blind" >&2; exit 1; }
   # Provisioning-absence gate, symbols: no provisioning code in any object.
   # llvm-nm -C leaves legacy-mangled impl paths escaped ("..", not "::"), e.g.
