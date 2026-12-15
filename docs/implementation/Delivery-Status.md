@@ -73,10 +73,16 @@ Python 3.13, pandoc and the pre-installed Chromium.
 | Product-lead review | Not yet requested | NOT RUN | Product lead |
 | Rust workspace checks | Not applicable: no Rust source changed | NOT RUN locally | CI |
 
-**CI.** The `fmt • clippy • test • doc` job fails on this branch and on `main` from `2624b59` onwards,
-for a reason unrelated to M01. The runner now uses Python 3.14, and the pinned `lz4==4.4.4` cannot
-be imported there, so the A06 fixture step fails. Pinning the fixture interpreter to 3.13
-reproduces the committed fixtures unchanged. The other CI jobs pass.
+**CI.** The `fmt • clippy • test • doc` job fails on `main` from `2624b59` onwards, for a reason
+unrelated to M01. The runner now uses Python 3.14, and the pinned `lz4==4.4.4` cannot be imported
+there, so the A06 fixture step fails. This branch fixes it, as the user requested. The fixture venv
+alone now uses Python 3.13 through `actions/setup-python` with `update-environment: false`, and the
+other steps keep the runner's `python3`. Locally on 3.13 the following pass:
+
+- `generate.py --check`, byte for byte.
+- `neuradix-record`, 80 tests.
+- `memory.py`.
+- `verify_export.py`.
 
 **Missing evidence:**
 
@@ -112,4 +118,4 @@ no customer confirmation.
 
 **M01.02 · Specify one measurable reference system.** Start from the
 [cause-separation notes](../product/M01-Cause-Separation-Notes.md). M02.01 is independently
-actionable in parallel. Repair `main` CI first in any engineering step that depends on it.
+actionable in parallel. `main` CI stays red until this branch's interpreter pin merges.

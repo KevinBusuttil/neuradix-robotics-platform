@@ -5,8 +5,12 @@ in `requirements.txt`: mcap 1.3.1, lz4 4.4.4 and zstandard 0.23.0. No Neuradix
 writer is involved. Hex files encode exact binary MCAP bytes; `provenance.json`
 records their SHA-256 hashes. Regeneration is checked byte-for-byte in CI.
 
+Create the venv with Python 3.13, which CI pins, or 3.12. The pinned lz4 4.4.4 cannot be
+imported on Python 3.14, so `generate.py` would fail there with
+`UnsupportedCompressionError: lz4`.
+
 ```sh
-python3 -m venv /tmp/a06-fixtures
+python3.13 -m venv /tmp/a06-fixtures
 /tmp/a06-fixtures/bin/pip install -r crates/record/tests/fixtures/requirements.txt
 /tmp/a06-fixtures/bin/python crates/record/tests/fixtures/generate.py --check --memory /tmp/a06-memory
 ```
