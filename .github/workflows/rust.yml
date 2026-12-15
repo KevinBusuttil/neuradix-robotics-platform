@@ -99,9 +99,21 @@ jobs:
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test migrate
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-record --test bounded_native
 
+      # The pinned fixture producer (lz4 4.4.4) cannot be imported on Python 3.14, which
+      # removed the stdlib `_compression` module, so pin the interpreter for the fixture
+      # venv only. update-environment: false leaves the runner's python3 on PATH for the
+      # other steps, including the Python SDK suite.
+      - name: Pinned Python for independent MCAP fixtures
+        id: fixture-python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          update-environment: false
+
       - name: Independent MCAP fixtures and bounded import
         run: |
-          python3 -m venv /tmp/a06-fixtures
+          "${{ steps.fixture-python.outputs.python-path }}" -m venv /tmp/a06-fixtures
+          /tmp/a06-fixtures/bin/python --version
           /tmp/a06-fixtures/bin/pip install -r crates/record/tests/fixtures/requirements.txt
           timeout --signal=TERM --kill-after=5s 60s /tmp/a06-fixtures/bin/python crates/record/tests/fixtures/generate.py --check --memory /tmp/a06-memory
           timeout --signal=TERM --kill-after=5s 120s cargo test --locked -p neuradix-record

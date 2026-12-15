@@ -21,8 +21,16 @@ if mode == "retry_handshake":
             count = int(source.read())
     except FileNotFoundError:
         count = 0
-    with open(counter, "w") as target:
-        target.write(str(count + 1))
+    # The supervisor can kill this worker at its handshake deadline at any
+    # instant. A truncating open killed before close left an empty counter,
+    # which the test then failed to parse. One unbuffered write over the old
+    # digits leaves either the old or the new value; count + 1 never has
+    # fewer digits than count, so no stale digit remains.
+    fd = os.open(counter, os.O_WRONLY | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, str(count + 1).encode())
+    finally:
+        os.close(fd)
     if count:
         time.sleep(6)
 if mode == "no_handshake":
