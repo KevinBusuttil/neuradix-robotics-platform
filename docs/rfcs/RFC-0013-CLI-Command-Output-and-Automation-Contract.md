@@ -20,8 +20,9 @@ of the command tree in the CLI spec (`run`, `graph`, `record`, `replay`,
 `explain`, `sim`, `embedded`, …) was reserved for later increments.
 
 Later increments implemented part of that tree: `graph validate`, `record
-inspect`, `export` and `migrate`, `replay run` (record integrity only, not
-program re-execution), `explain command`, `studio timeline` and `series`, and
+inspect`, `export` and `migrate`, `replay run` (it reports the recording's replay
+digest and, with `--expect-digest`, compares it with a supplied one; it does not
+re-execute the program), `explain command`, `studio timeline` and `series`, and
 `channel manifest`, `verify` and `table`. `run`, `sim`, `embedded` and the rest
 of the tree remain reserved. The
 [CLI Command Specification v0.2](../Neuradix_CLI_Command_Specification_v0.2.md)

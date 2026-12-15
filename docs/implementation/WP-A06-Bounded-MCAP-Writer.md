@@ -251,7 +251,9 @@ remain deferred. Container exchange is not decoded ROS/viewer interoperability.
 At this increment WP-A07 still needed a reusable runner that executes the
 selected program. PR #16 (`88c8eb1`) added the bounded
 [single-processor program replay runner](WP-A07-Program-Replay-Runner.md). CLI
-`replay run` still verifies recorded-data integrity only.
+`replay run` still only reports the recording's replay digest and, with
+`--expect-digest`, compares it with a supplied one; it does not re-execute the
+program.
 
 WP-A05/ACC-09 stay partial for broader resource/platform requirements; WP-A04 stays
 partial, ACC-05 incomplete and Gate A open. Conventional local control remains
