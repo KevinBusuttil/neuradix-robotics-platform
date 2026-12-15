@@ -26,7 +26,8 @@ harness and the result format. It does not run a board.
 |---|---|
 | Hand-written vector set, format `neuradix.device-vectors.v1` | `crates/embedded-codegen/tests/fixtures/tiny-telemetry.vectors.json` |
 | Set parser, harness emitters, transcript checker and report | `crates/embedded-codegen/src/device_vectors.rs` |
-| Host runs, checker tests, coverage guard | `crates/embedded-codegen/tests/device_vectors.rs` (9 tests) |
+| Host runs, checker tests, coverage guard | `crates/embedded-codegen/tests/device_vectors.rs` (10 tests) |
+| Independent check of the set, standard-library Python only | `crates/embedded-codegen/tests/fixtures/check_device_vectors.py` (CI build-test job) |
 | AVR build of the same harness; stricter binary64 refusal | `crates/embedded-codegen/tests/avr.rs` (3 ignored tests, AVR job) |
 | Bare-metal Rust build of the codec and harness | `crates/embedded-codegen/tests/mcu_nostd.rs` (1 ignored test, MCU job) |
 
@@ -37,13 +38,16 @@ The set covers the `tiny-telemetry` fixture contract: `bool`, `float32`, `int32`
   the sign bit, maximum − 1 and maximum for both unsigned types.
 - **binary32:** ±0, the smallest and largest subnormal, the smallest normal, the largest finite of
   each sign, ±infinity, a quiet NaN with payload, a negative quiet NaN, and two signalling NaNs.
-- **Byte order:** two vectors in which every multi-byte field has distinct octets, one positive and
-  one negative.
+- **Byte order:** two vectors in which every multi-byte field has distinct octets: one where each
+  field's most significant octet is below 0x80, and one where each is 0x80 or above. The coverage
+  test requires both.
 - **Malformed:** `bool` octets 2, 0x80 and 0xff; lengths 28, 30 and 0; and eight peer identities:
   the schema ID, the scalar-v1 wire ID of the same layout, a foreign wire ID of the same width, the
   wire ID less its last digit, the wire ID plus a digit, the wire ID in upper case, the unversioned
   legacy label and an empty string. The parser checks that each case shows exactly its declared
-  cause and no other.
+  cause and no other, including a `bool` octet inside a short or long payload. It also requires at
+  least one case for each cause the layout allows: `length` and `peer` always, `bool-range` when
+  the layout has a `bool`.
 
 binary64 has no vectors: the AVR profile refuses it. The host binary64 special values stay in
 `cross_language.rs`.
@@ -51,19 +55,31 @@ binary64 has no vectors: the AVR profile refuses it. The host binary64 special v
 ## Why the vectors are independent
 
 The set states each value as a decimal integer or a float bit pattern, and each expected payload as
-hex written by hand, one group per field. No Neuradix codec wrote them. When written, every vector
-was checked with Python's `struct` module, and every malformed case's cause with a separate
-script. The wire ID was computed with Python `hashlib` over the compact descriptor. The test
-`hand_written_bytes_rederive_from_values_without_the_codec` repeats the value-to-byte check from the
-raw JSON with the standard library's `to_le_bytes`, without the library parser. The parser itself
-refuses a set whose values and bytes disagree. `set_digest_and_identity_are_pinned_independently`
-pins the file's SHA-256, so a fixture change has to update the pin in the same commit.
+hex written by hand, one group per field. No Neuradix codec wrote them.
 
-The harness never compares. It builds each value from its bit pattern with `memcpy` in C++, or
+`check_device_vectors.py` checks the set without Neuradix code, using the Python standard library.
+It first reproduces the RFC-0024 worked schema ID and wire ID for `vehicle-depth@1.0.0`, so its
+hashing rules follow the RFC text. It then reads `tiny-telemetry.yaml` with a deliberately narrow
+reader, derives the schema ID under RFC-0024 section 4 and the scalar v2 and v1 wire IDs under
+section 5, and compares them with the set. It re-derives every vector's bytes with `struct`, checks
+every malformed case's cause, and prints `NRXV_INDEPENDENT_CHECK=` with the set digest and all four
+identities. CI runs it in the build-test job. Before this script was committed, the first checks of
+the set used scratch scripts that took the schema ID from generator output; the committed script
+replaces them and derives it from the contract.
+
+In Rust, the test `hand_written_bytes_rederive_from_values_without_the_codec` repeats the
+value-to-byte check from the raw JSON with the standard library's `to_le_bytes`, without the library
+parser. The parser itself refuses a set whose values and bytes disagree.
+`set_digest_and_identity_are_pinned_independently` pins the file's SHA-256, so a fixture change has
+to update the pin in the same commit.
+
+The harness never compares its output with expected values, and the codec under test produces no
+expected value or byte string. It builds each value from its bit pattern with `memcpy` in C++, or
 `from_bits` and casts in Rust, so no decimal or float literal stands between the set and the
-projection. It encodes those values, decodes the hand-written bytes, and reports both. The
-expected bytes never pass through the codec under test. Only the host checker compares the report
-with the set.
+projection. It encodes those values and reports the bytes. It gives the hand-written bytes to the
+decoder as input and reports the decoded bit patterns. For malformed cases the C++ harness compares
+its own output struct before and after the decode, only to report whether a refusal changed it.
+Only the host checker compares the report with the set.
 
 The generator's own `golden_vectors` and `cpp_conformance_main` stay as regression checks. They
 encode with the standard library in the generator's field order and decode with the receiver's own
@@ -126,8 +142,11 @@ NRXV1 BAD peer-empty refused-unchanged
 NRXV1 END 44
 ```
 
-`check_transcript(set, transcript, execution)` ignores lines before `BEGIN`, such as boot output,
-and lines after `END`. Between them it fails the run on:
+`check_transcript(set, transcript, execution)` counts and ignores other lines before `BEGIN`, such
+as boot output, and after `END`. It fails the run on any `NRXV1` record before `BEGIN` or after
+`END`: the capture missed the start of a run, or the device ran again, for example after a reset or
+from a sketch that calls the harness in a loop. Start the capture before the board resets. Between
+`BEGIN` and `END` it fails the run on:
 
 - any line that is not an `NRXV1` record;
 - a missing, repeated, reordered or unknown record;
@@ -156,13 +175,16 @@ C++ refusals must be `refused-unchanged`.
 | `verdict` | `pass` only if every expected record matched and no problem was found |
 | `cases` | Every expected record in set order: `matched`, `mismatched` with expected and reported text, or `missing` |
 | `problems` | Structural failures |
-| `ignored_lines` | Lines outside `BEGIN` .. `END` |
+| `ignored_lines` | Non-record lines outside `BEGIN` .. `END` |
 
-The report records the test identity (set and contract), expected, actual and pass or fail. For a
-physical run, the M04.07 collector adds the other plan section 6 fields: source and deployment
-hashes; host, board, toolchain and OS; peripheral and firmware versions; clock and transport
-settings; limitations; the raw log; and the reviewer. The checker cannot authenticate a device or
-tell a real transcript from a forged one. The approved procedure and the retained raw log do that.
+The report records the test identity (set and contract), expected, actual and pass or fail. It has
+no not-run state: a report exists only for a transcript, and an empty or truncated transcript
+fails. For a physical run, the M04.07 collector adds the remaining plan section 6 fields: the
+versioned run or artifact identity; source and deployment hashes; host, board, toolchain and OS;
+peripheral and firmware versions; workload, calibration, clock and transport settings; limitations;
+the raw log; and the reviewer. The collector also records NOT RUN for a planned run that produced
+no transcript. The checker cannot authenticate a device or tell a real transcript from a forged
+one. The approved procedure and the retained raw log do that.
 
 ## Results at this step
 
@@ -172,15 +194,16 @@ Ubuntu 24.04 provides, the same versions as the CI job: `gcc-avr` 1:7.3.0+Atmel3
 
 | Evidence | Class | Result |
 |---|---|---|
+| Independent Python check of the set and identities | Executed on the host, no Neuradix code | PASS: the RFC-0024 example reproduced; schema ID, both wire IDs and the set digest equal the pins; 15 vectors and 14 causes re-derived |
 | Host C++: the portable and `avr-uno` headers, each at `-O2` and under AddressSanitizer and UndefinedBehaviorSanitizer | Executed on the host | PASS: 44 of 44 records matched in each of the four runs |
 | Host Rust: the generated `no_std` module with the Rust harness | Executed on the host | PASS: 44 of 44 |
 | The same C++ harness built for ATmega328P with the flags of the existing AVR gate and a stub sink | Compiler-checked | PASS: builds and links with `-Werror` |
 | AVR static image | Measured, from the linked ELF | text 7,334 B, data 354 B, bss 169 B: 7,688 B of flash and 523 B of static SRAM. Excludes the Arduino core and serial driver. |
-| AVR stack | Estimated with `-fstack-usage` | At most 543 B: 13 static frames plus 2 B each for return addresses. Excludes avr-libc and libgcc routines. Static SRAM plus this bound is 1,066 B of 2,048 B. |
+| AVR stack | Estimated with `-fstack-usage` | 517 B: the sum of the 13 static frames GCC reports for the code compiled here. On AVR each figure already includes the 2 B return address. Linked libgcc and avr-libc routines, such as the 64-bit shifts, are not counted, and the call graph is not checked, so this is an estimate, not a bound. Static SRAM plus this estimate is 1,040 B of 2,048 B. |
 | AVR stack | Measured at run time | NOT RUN: needs a board or simulator run |
 | AVR vectors in a simulator | Simulated | NOT RUN: no simulator in the gate. Ubuntu packages `simavr`; a run there would be labelled `simulated`, not physical. |
 | Physical Uno vectors | Physical board | NOT RUN: M04.07, with an authorised device, operator and procedure |
-| No soft-float routine linked | Symbol check with `avr-nm` | PASS: none of 22 soft-float routine names and no `__fp_` symbol |
+| No soft-float routine linked | Symbol check with `avr-nm` | PASS: the listing names `main`, `nrxv_run` and `nrxv_line`, so it is not blind, and has none of 22 soft-float routine names and no `__fp_` symbol |
 | binary64 refusal on AVR | Compiler diagnostic | PASS: for `vehicle-depth` and for `tiny-telemetry` with a `float64` field added, the only error is the binary64 static assertion at its line in the header |
 | Bare-metal Rust: codec and harness for `thumbv6m-none-eabi`, `thumbv7em-none-eabihf`, `riscv32imc-unknown-none-elf` | Cross-build only | PASS: each builds with `-Dwarnings`; nothing executed |
 
@@ -193,9 +216,12 @@ Identities retained:
 | Schema ID | `sha256:f247e1c86fd8b6361352e9d14a303ee75e578214ffbc98c1442e13be6ff560f3` |
 | Wire ID of the same layout under `neuradix.scalar-le.v1` | `sha256:e0900f478cfc19037f021527b76718dd3244963fdaafbd90675e7fa454ef99db` |
 
-The AVR and bare-metal tests print these figures as `NRXV_AVR_EVIDENCE=` and
-`NRXV_NOSTD_EVIDENCE=` lines. The host tests print each report as `NRXV_HOST_CPP_REPORT` and
-`NRXV_HOST_RUST_REPORT` lines, so CI logs keep them.
+`NRXV_INDEPENDENT_CHECK=` carries all four. The AVR and bare-metal tests print
+`NRXV_AVR_EVIDENCE=` and `NRXV_NOSTD_EVIDENCE=` lines with the set digest, the producer wire ID and
+the tool versions, and the AVR line adds the size and stack figures. They do not print the schema ID
+or the scalar-v1 wire ID. The host tests print each report as `NRXV_HOST_CPP_REPORT` and
+`NRXV_HOST_RUST_REPORT` lines. Those appear only with `--nocapture`, so the build-test job runs
+`device_vectors` with it.
 
 **Faults the vectors detect.** Each change was made to a generator, run, and reverted:
 
@@ -210,6 +236,11 @@ The AVR and bare-metal tests print these figures as `NRXV_AVR_EVIDENCE=` and
 | C++ copies 64-bit fields through 32 bits | Every vector with a 64-bit field outside 32 bits |
 
 The existing suites also caught each change.
+
+The review of this step added rules to the parser, the checker and the AVR test. Each was checked
+the same way: reverting the bool check for short or long payloads, the per-cause requirement, the
+failure on records after `END`, the float-width rule or the symbol-listing guard (by stripping the
+ELF) makes a test fail.
 
 ## Limits and open work
 

@@ -40,7 +40,7 @@ defects in the development generator prevented this:
 | C++ ABI | Headers check byte width and floating-point width/precision/exponent; use AVR-compatible C headers and C++11. Copies use the field's actual `sizeof` behind those assertions. |
 | Uno selection | `--language cpp --cpp-target avr-uno` rejects `float64` before creating output. `portable` still validates the real compiler ABI at compile time. |
 | CLI artifacts | Embedded generation writes source plus `<stem>.wire.json`; result JSON includes `wireId`, `codecId`, `wireManifest` and `cppTarget`. Host Rust generation remains a source projection without this embedded wire codec. |
-| CI | Host C++ is required; a separate AVR job compiles and links supported scalars and requires a clear binary64 compile rejection. Rust checks use the existing pinned toolchain and locked dependencies. M02.04, in review, adds the independent device-vector harness to the AVR job and a bare-metal build of the generated codec to the MCU job ([WP-A03 device vectors](WP-A03-Device-Conformance-Vectors.md)). |
+| CI | Host C++ is required; a separate AVR job compiles and links supported scalars and requires a clear binary64 compile rejection. Rust checks use the existing pinned toolchain and locked dependencies. M02.04, in review, adds the independent device-vector harness to the AVR job, a bare-metal build of the generated codec to the MCU job, and an independent Python check of the vectors with the host device-vector reports to the build-test job ([WP-A03 device vectors](WP-A03-Device-Conformance-Vectors.md)). |
 
 `avr-uno` describes numeric capabilities. It is not yet a board support pack,
 Arduino sketch generator, scheduler, flasher or complete firmware application.

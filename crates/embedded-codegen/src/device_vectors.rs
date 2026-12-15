@@ -37,9 +37,11 @@
 //! per wire byte, in layout order. A C++ `BAD` outcome is `refused-unchanged`
 //! when the decoder refused and left its output untouched, `refused-changed`
 //! or `accepted`. A Rust decoder has no output parameter, so it reports
-//! `refused` or `accepted`. Lines before `BEGIN` (boot noise) and after `END`
-//! are counted and ignored. Between them, any line that is not an expected
-//! record fails the run.
+//! `refused` or `accepted`. Other lines before `BEGIN` (boot noise) and after
+//! `END` are counted and ignored, but an `NRXV1` record there fails the run:
+//! it means the capture missed the start of a run or the device ran again.
+//! Between `BEGIN` and `END`, any line that is not an expected record fails
+//! the run.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -223,7 +225,8 @@ pub struct Vector {
 pub enum MalformedCause {
     /// Correct length and peer, but a `bool` octet above `1`.
     BoolRange,
-    /// Correct peer, but the wrong payload length.
+    /// Correct peer and every `bool` octet in range that the bytes reach, but
+    /// the wrong payload length.
     Length,
     /// Valid payload, but a peer wire ID other than the set's.
     Peer,
@@ -409,6 +412,17 @@ impl DeviceVectorSet {
             claim(&case.name)?;
             malformed.push(Self::parse_malformed(case, &layout, &raw)?);
         }
+        let has_bool = layout.iter().any(|field| field.ty == VectorType::Bool);
+        for (cause, applies) in [("bool-range", has_bool), ("length", true), ("peer", true)] {
+            let covered = malformed
+                .iter()
+                .any(|case| MalformedCause::parse(cause) == Some(case.cause));
+            if applies && !covered {
+                return invalid(format!(
+                    "a set needs at least one malformed case with cause `{cause}`"
+                ));
+            }
+        }
         Ok(Self {
             digest,
             description: raw.description,
@@ -553,10 +567,11 @@ impl DeviceVectorSet {
         }
         let length_wrong = bytes.len() != set.wire_len;
         let peer_wrong = raw.peer_wire_id != set.wire_id;
-        let bool_wrong = !length_wrong
-            && layout
-                .iter()
-                .any(|field| field.ty == VectorType::Bool && bytes[field.offset] > 1);
+        // A bool octet out of range is a cause wherever the bytes reach it,
+        // so a short or long case cannot also carry one.
+        let bool_wrong = layout.iter().any(|field| {
+            field.ty == VectorType::Bool && bytes.get(field.offset).is_some_and(|octet| *octet > 1)
+        });
         let actual: Vec<MalformedCause> = [
             (bool_wrong, MalformedCause::BoolRange),
             (length_wrong, MalformedCause::Length),
@@ -1374,7 +1389,8 @@ enum Phase {
 
 /// Compare a transcript with a set. The report fails closed: a missing,
 /// repeated, reordered, unknown or mismatched record, a wrong set digest or
-/// wire ID, a second `BEGIN`, a wrong `END` count or a truncated run all fail.
+/// wire ID, a second `BEGIN`, any `NRXV1` record before `BEGIN` or after
+/// `END`, a wrong `END` count or a truncated run all fail.
 pub fn check_transcript(
     set: &DeviceVectorSet,
     transcript: &str,
@@ -1437,8 +1453,22 @@ pub fn check_transcript(
                 phase = Phase::Running;
                 continue;
             }
-            Phase::Before | Phase::Done => {
+            Phase::Before | Phase::Done if !is_record => {
                 report.ignored_lines += 1;
+                continue;
+            }
+            Phase::Before => {
+                report.problems.push(format!(
+                    "line {number}: NRXV1 record before BEGIN; capture the whole run: `{}`",
+                    clip(line)
+                ));
+                continue;
+            }
+            Phase::Done => {
+                report.problems.push(format!(
+                    "line {number}: NRXV1 record after END; the device may have run again: `{}`",
+                    clip(line)
+                ));
                 continue;
             }
             Phase::Running => {}

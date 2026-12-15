@@ -909,25 +909,37 @@ cause; a small board result format for M04. Checks: the AVR compiler gate, the b
 - `crates/embedded-codegen/tests/fixtures/tiny-telemetry.vectors.json`: 15 vectors and 14 malformed
   cases written by hand for `tiny-telemetry`, format `neuradix.device-vectors.v1`. Values are
   decimal integers or float bit patterns; the expected bytes are hex, one group per field. Each
-  malformed case isolates one cause. Every vector and cause was checked with Python's `struct`
-  module, and the wire ID with `hashlib`, before any Neuradix code read the file.
+  malformed case isolates one cause. Scratch Python scripts (`struct`, `hashlib`) checked every
+  vector and cause before any Neuradix code read the file. Their wire-ID hash took the schema ID
+  from generator output, so the follow-up commits a checker that derives it from the contract.
+- `crates/embedded-codegen/tests/fixtures/check_device_vectors.py` (review follow-up): a
+  standard-library Python check that runs no Neuradix code. It reproduces the RFC-0024 worked
+  example, derives the schema ID and the scalar v2 and v1 wire IDs from `tiny-telemetry.yaml`,
+  re-derives every vector and malformed cause, and prints the set digest and the identities.
 - `crates/embedded-codegen/src/device_vectors.rs`: a set parser that refuses a set whose values and
-  bytes disagree or whose malformed cases show other causes; C++ and `no_std` Rust harness emitters
-  that build values from bit patterns, pass the producer's wire ID as data and report `NRXV1`
-  transcript lines; and a host checker that fails closed and returns a
-  `neuradix.device-vector-report.v1` report. The harness never decides pass or fail.
-- `crates/embedded-codegen/tests/device_vectors.rs`, 9 tests: the pinned set digest and wire ID;
-  the bytes rederived from the raw JSON; a coverage guard against removing boundaries or causes; 15
-  parser refusals; the checker's tolerance of boot noise, CRLF and trailing lines; 21 kinds of
-  deviation it fails; the generated C++ (portable and `avr-uno` headers, at `-O2` and under ASan
-  and UBSan) and Rust projections matching all 44 records; and emitters refusing another contract.
+  bytes disagree, whose malformed cases show other causes (including a `bool` octet in a short or
+  long payload), or that lacks a case for a cause its layout allows; C++ and `no_std` Rust harness
+  emitters that build values from bit patterns, pass the producer's wire ID as data and report
+  `NRXV1` transcript lines; and a host checker that fails closed, also on any `NRXV1` record before
+  `BEGIN` or after `END`, and returns a `neuradix.device-vector-report.v1` report. The harness never
+  decides pass or fail.
+- `crates/embedded-codegen/tests/device_vectors.rs`, 10 tests: the pinned set digest and wire ID;
+  the bytes rederived from the raw JSON; a coverage guard against removing boundaries or causes,
+  which requires a positive and a negative byte-order vector; 17 parser refusals, each asserting
+  the rule that refused it; a test that each applicable refusal cause is required; the checker's
+  tolerance of boot noise, CRLF and trailing non-record lines; 29 failing transcripts (23
+  deviations inside the run, 5 records outside `BEGIN` .. `END`, and the empty transcript); the
+  generated C++ (portable and `avr-uno` headers, at `-O2` and under ASan and UBSan) and Rust
+  projections matching all 44 records; and emitters refusing another contract.
 - `crates/embedded-codegen/tests/avr.rs`: the same C++ harness built for ATmega328P with a stub
-  sink, its measured static image, an estimated stack bound from `-fstack-usage`, a check that no
-  soft-float routine is linked, and an evidence line. The binary64 refusal now requires exactly one
+  sink, its measured static image, a stack estimate summed from `-fstack-usage`, a check that no
+  soft-float routine is linked on a symbol listing shown not to be blind, and an evidence line. The binary64 refusal now requires exactly one
   error, the binary64 assertion at its header line, also for a mixed contract.
 - `crates/embedded-codegen/tests/mcu_nostd.rs`: the generated codec and Rust harness built for
   `thumbv6m-none-eabi`, `thumbv7em-none-eabihf` and `riscv32imc-unknown-none-elf`.
-- CI: the MCU job runs `mcu_nostd`; the AVR job prints the three package versions.
+- CI: the MCU job runs `mcu_nostd`; the AVR job prints the three package versions; the build-test
+  job runs the Python check and `device_vectors` with `--nocapture`, so the host reports reach the
+  log.
 - Notes: the WP-A03 note, the tool prerequisites (seven ignored tests), the Gate A note, the plan's
   A03 progress line and the README test commands. M02.03 is now integrated on `main` at `8ad6f45`
   (PR #44), and its follow-up and `main` CI runs are recorded above.
@@ -956,18 +968,24 @@ binary64 refusal. ACC-02 is not met: host, compile and cross-build evidence only
 |---|---|---|---|---|
 | `main` CI after PR #44 | Actions API, run 49658761398 on `8ad6f45` | All jobs pass | PASS, five of five | CI |
 | Baseline, before any change | `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture`; `--test golden --test conformance` | Pass | PASS: 2; 2 and 4. The supported AVR harness measured text 2,778, data 322, bss 6 | Self |
-| Vectors written by hand are self-consistent | Python 3.13.18 `struct` and `hashlib`, run with `-I` | Every vector's bytes and every malformed cause match; the wire ID matches | PASS after correction: the first draft had three mistyped decimals (byte-order `uint64`, byte-order-negative `int64` and `uint64`); the check caught them and the corrected set passes 15 of 15 and 14 of 14 | Self |
-| Brief's regression commands | `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture`; `cargo test --locked -p neuradix-embedded-codegen --test golden --test conformance` | Pass | PASS: 3 (the device-vector harness: text 7,334, data 354, bss 169; estimated stack bound 543 B; no soft-float routine; the binary64 refusal the only error for both contracts); 2 and 4 | Self |
+| Vectors written by hand are self-consistent | Scratch Python 3.13.18 scripts with `struct` and `hashlib`, run with `-I`; the schema ID they hashed was copied from generator output | Every vector's bytes and every malformed cause match; the wire ID matches | PASS after correction: the first draft had three mistyped decimals (byte-order `uint64`, byte-order-negative `int64` and `uint64`); the check caught them and the corrected set passes 15 of 15 and 14 of 14 | Self |
+| Brief's regression commands | `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture`; `cargo test --locked -p neuradix-embedded-codegen --test golden --test conformance` | Pass | PASS: 3 (the device-vector harness: text 7,334, data 354, bss 169; estimated stack 543 B, which counted each return address twice and is corrected in the follow-up; no soft-float routine; the binary64 refusal the only error for both contracts); 2 and 4 | Self |
 | New tests | `cargo test --locked -p neuradix-embedded-codegen --test device_vectors -- --nocapture`; `--test mcu_nostd -- --ignored --nocapture` | Pass | PASS: 9, with 44 of 44 records matched in each of the four C++ runs and the Rust run; 1, three targets built | Self |
 | Vectors detect codec faults | One generator change at a time, run against `device_vectors` and the existing `wire_compatibility`, `cross_language`, `conformance` and `rust_projection`, then reverted with `git checkout` of the generator; `git diff` empty afterwards | Each change fails the new host test for its intended records | PASS, 12 of 12: big-endian encode, any `bool` octet, prefix peer comparison, float decode through `+ 0.0`, lax length (each in C++ and in Rust); C++ output cleared before the checks; C++ 64-bit fields through 32 bits. Only the intended records failed (listed in the WP-A03 note). The existing suites also caught every change | Self |
 | Format and lints | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS | Self |
-| Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`, counted per test line under each binary header | Pass | PASS: 614 passed, 0 failed, 7 ignored, in 98 test binaries and doc-test suites. Against M02.03's 605 and 5, the differences are the 9 `device_vectors` tests and the two new ignored gates | Self |
+| Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python` | Pass | PASS: 565 distinct tests passed, 0 failed, 7 ignored, in 98 test binaries and doc-test suites. The review found that the first record gave 614: the log has 614 `ok` lines because six helper tests also run as child processes of their parent test, which adds 49 lines. M02.03's 605 was counted the same way. The differences from M02.03 are the 9 `device_vectors` tests and the two new ignored gates | Self |
 | Ignored tests | `cargo test --locked --workspace -- --ignored --list` | Seven, each run by one CI job | PASS: the three `avr` tests, `mcu_nostd` and F6 to F8 | Self |
 | Documentation build | `cargo doc --locked --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` | No warning | PASS | Self |
 | Links, whitespace and privacy | A scripted check of relative links and anchors, including `<a name>` anchors, in the 6 changed Markdown files; `git diff --check` and a trailing-whitespace search of the new files; a search of the added lines for emails, names, currency symbols and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken among 356 relative links and anchors; whitespace clean; no match | Self |
 | `neuradix-python`; claim inventory | Not run locally: neither the Python crate nor the inventory changed | n/a | NOT RUN; CI runs both | n/a |
-| Automated adversarial review | Three reviewers (code, fixture, evidence and notes), each followed by a refuting verifier | Findings verified before they are applied | NOT RUN at recording time: still running when this commit was made; the follow-up records it | Automated |
-| CI on this branch | Run by the pull request's CI after this record was written | All five jobs pass | NOT RUN at recording time; see the pull request | CI |
+| Automated adversarial review | Three reviewers on `bdc2c84` (code; fixture; evidence and notes), each followed by a verifier that tried to refute every finding | Findings verified before they are applied | PASS: the review ran and a verifier judged every finding. 20 findings (code 7, fixture 4, evidence 9), all confirmed, none refuted. One major: the WP-A03 note said CI logs keep the host reports, but CI ran `device_vectors` without `--nocapture`. Nine minor: the bool check skipped short and long payloads; a set with no malformed case parsed and passed; `NRXV1` records after `END` or before `BEGIN` were ignored; the `avr-nm` scan had no guard against an empty listing; the wire-ID derivation was not reproducible from the repository; the workspace count; and the report's list of plan section 6 fields. Ten nits on wording, counts and test precision. Four findings were duplicates across reviewers. All are applied in the follow-up below | Automated |
+| CI on this branch | Actions API: push run 49665579018 and pull-request run 49665614845 on `bdc2c84` (PR #45) | All five jobs pass | PASS: five of five in each run. The AVR and MCU logs carry `NRXV_AVR_EVIDENCE` and `NRXV_NOSTD_EVIDENCE`; the host reports were not in the log, as the review found | CI |
+| Review follow-up: changed and new tests | `cargo test --locked -p neuradix-embedded-codegen --test device_vectors -- --nocapture`; `--test avr -- --ignored --nocapture`; `--test mcu_nostd -- --ignored --nocapture`; `--test golden --test conformance` | Pass | PASS: 10, with 44 of 44 records matched in each of the four C++ runs and the Rust run; 3, with the stack estimate now 517 B (the sum of 13 frames, each including its return address; static SRAM plus estimate 1,040 B of 2,048 B) and the symbol listing naming `main`, `nrxv_run` and `nrxv_line`; 1; 2 and 4 | Self |
+| Independent Python check | `python3 -I crates/embedded-codegen/tests/fixtures/check_device_vectors.py` with the set and `tiny-telemetry.yaml`, Python 3.13.18 | Every derived identity equals its pin | PASS: the RFC-0024 example reproduced; schema ID `f247e1c8…60f3`, wire IDs `886b1941…207a` (v2) and `e0900f47…99db` (v1), set digest `570465ff…169057`; 15 vectors; 3, 3 and 8 malformed cases by cause | Self |
+| The Python check detects faults | Nine edits to copies of the set or contract: a vector byte, the unit, the maximum age, an unknown YAML line, a bad `bool` in a short payload, a valid "peer" case, a negative `uint32`, short float bits, no peer cases | Each exits 1 | PASS: nine of nine exit 1 with the intended message | Self |
+| The review fixes are load-bearing | Each new rule reverted in turn, then the affected suite run: the `bool` check for short and long payloads, the per-cause requirement, the failure on records outside `BEGIN` .. `END`, the float-width rule, and the listing guard (with the ELF stripped) | Each revert fails a test | PASS: five of five fail the intended test; the sources compare equal to the fixed versions afterwards | Self |
+| Follow-up: format, lints, workspace, docs, ignored list | The commands above on the follow-up tree; tests counted with `cargo test --locked --workspace --exclude neuradix-python -- --list` | Clean; pass | PASS: fmt and clippy clean; 566 distinct tests passed (573 listed, 7 ignored), 0 failed, in 98 test binaries and doc-test suites; the log's 613 `ok` lines include 47 child-process lines; `cargo doc` clean; seven ignored tests | Self |
+| Follow-up: CI on this branch | Run by the pull request's CI after this record was written | All five jobs pass, and the build-test log carries `NRXV_INDEPENDENT_CHECK` and the host reports | NOT RUN at recording time; see the pull request | CI |
 | AVR run-time stack; AVR vectors in a simulator; physical Uno vectors | Need a simulator or an authorised board, operator and procedure | n/a | NOT RUN. A simulator run would be labelled simulated, never physical. The board run belongs to M04.07 | n/a |
 | Independent Contracts/runtime review | Not yet requested | n/a | NOT RUN | Contracts/runtime |
 

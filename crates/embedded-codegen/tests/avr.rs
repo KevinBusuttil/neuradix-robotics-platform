@@ -187,9 +187,12 @@ fn avr_compiles_independent_device_vector_harness_within_uno_memory() {
     let (text, data, bss) = (sizes[0], sizes[1], sizes[2]);
     assert!(text + data <= 32_256, "exceeds Uno application flash");
 
-    // Estimated stack: every frame -fstack-usage reports for the code compiled
-    // here, plus a two-octet return address each. With no recursion, no call
-    // chain can exceed this sum. avr-libc and libgcc routines are excluded.
+    // Estimated stack: the sum of every frame -fstack-usage reports for the
+    // code compiled here. On AVR each figure already includes the function's
+    // two-octet return address. A call chain that uses each frame at most once
+    // stays within the sum, but linked libgcc and avr-libc routines (64-bit
+    // shifts, 32-bit division) are not compiled here and are not counted, and
+    // nothing here checks the call graph. It is an estimate, not a bound.
     let mut frames = Vec::new();
     for entry in std::fs::read_dir(&dir.0).unwrap() {
         let path = entry.unwrap().path();
@@ -210,16 +213,26 @@ fn avr_compiles_independent_device_vector_harness_within_uno_memory() {
         frames.iter().any(|(f, _)| f.contains("nrxv_run")),
         "no stack-usage record for the harness: {frames:?}"
     );
-    let stack_bound: usize = frames.iter().map(|(_, bytes)| bytes + 2).sum();
+    let frame_sum: usize = frames.iter().map(|(_, bytes)| bytes).sum();
     assert!(
-        data + bss + stack_bound <= 2_048,
-        "static SRAM {data}+{bss} plus estimated stack {stack_bound} exceeds the Uno's 2048"
+        data + bss + frame_sum <= 2_048,
+        "static SRAM {data}+{bss} plus estimated stack {frame_sum} exceeds the Uno's 2048"
     );
 
     let symbols = success(Command::new("avr-nm").arg(&elf).output().unwrap());
     let symbols = String::from_utf8(symbols.stdout).unwrap();
-    for line in symbols.lines() {
-        let name = line.split_whitespace().last().unwrap_or_default();
+    let names: Vec<&str> = symbols
+        .lines()
+        .map(|line| line.split_whitespace().last().unwrap_or_default())
+        .collect();
+    // A stripped or empty listing would make the scan below pass blind.
+    for required in ["main", "nrxv_run", "nrxv_line"] {
+        assert!(
+            names.contains(&required),
+            "avr-nm does not list `{required}`; the soft-float scan would be blind"
+        );
+    }
+    for name in names {
         assert!(
             !SOFT_FLOAT.contains(&name) && !name.starts_with("__fp_"),
             "soft-float routine {name} linked; floats must move as octets"
@@ -235,7 +248,7 @@ fn avr_compiles_independent_device_vector_harness_within_uno_memory() {
         "set_digest": set.digest,
         "wire_id": set.wire_id,
         "static_image_measured": { "text": text, "data": data, "bss": bss },
-        "stack_estimated": { "bound": stack_bound, "frames": frames.len(), "method": "-fstack-usage sum, static frames only, +2 per return address, libc excluded" },
+        "stack_estimated": { "frame_sum": frame_sum, "frames": frames.len(), "method": "sum of -fstack-usage static frames compiled here, each including its return address; linked libgcc and avr-libc routines not counted; call graph not checked" },
         "stack_measured": "not-run",
         "physical_vectors": "not-run",
     });

@@ -7,7 +7,7 @@ mod common;
 
 use neuradix_contracts::PrimitiveType;
 use neuradix_embedded_codegen::device_vectors::{
-    CaseOutcome, MalformedCause, RecordKind, VectorType,
+    CaseOutcome, MalformedCause, RecordKind, Vector, VectorType,
 };
 use neuradix_embedded_codegen::{
     CppTarget, DeviceVectorReport, DeviceVectorSet, Execution, Verdict, check_transcript,
@@ -21,7 +21,9 @@ use common::{TempDir, run_cpp_program, run_rust_program, tiny, tiny_vector_file}
 /// deliberately, so reviewers see that the independent vectors changed.
 const PINNED_SET_DIGEST: &str =
     "sha256:570465ff7af898b7a8b7875a64a9a62c715279dc8417ee51b23792bb01169057";
-/// Computed outside this crate (Python `hashlib` over the compact descriptor).
+/// Derived without Neuradix code by `tests/fixtures/check_device_vectors.py`,
+/// which builds the schema ID from the contract YAML under RFC-0024 section 4
+/// and hashes the section 5 descriptor; CI runs it.
 const INDEPENDENT_WIRE_ID: &str =
     "sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a";
 /// Fifteen vectors report ENC and DEC; fourteen malformed cases report BAD.
@@ -156,13 +158,31 @@ fn set_covers_required_boundaries_and_refusal_causes() {
             0xffa0_0000, // negative signalling NaN
         ],
     );
-    // Byte order: one vector where every multi-octet field has distinct octets.
-    assert!(set.vectors.iter().any(|v| {
-        set.layout.iter().filter(|f| f.size > 1).all(|f| {
-            let octets = &v.bytes[f.offset..f.offset + f.size];
-            (1..octets.len()).all(|i| !octets[..i].contains(&octets[i]))
+    // Byte order: two vectors where every multi-octet field has distinct
+    // octets, one with every field's most significant octet below 0x80 and
+    // one with every field's most significant octet at 0x80 or above, so
+    // sign-extension and negative values are covered.
+    let multi: Vec<_> = set.layout.iter().filter(|f| f.size > 1).collect();
+    let distinct: Vec<_> = set
+        .vectors
+        .iter()
+        .filter(|v| {
+            multi.iter().all(|f| {
+                let octets = &v.bytes[f.offset..f.offset + f.size];
+                (1..octets.len()).all(|i| !octets[..i].contains(&octets[i]))
+            })
         })
-    }));
+        .collect();
+    let top = |v: &Vector, high: bool| {
+        multi
+            .iter()
+            .all(|f| (v.bytes[f.offset + f.size - 1] >= 0x80) == high)
+    };
+    assert!(
+        distinct.iter().any(|v| top(v, false)),
+        "positive byte order"
+    );
+    assert!(distinct.iter().any(|v| top(v, true)), "negative byte order");
     let bad = |cause: MalformedCause| -> Vec<_> {
         set.malformed.iter().filter(|m| m.cause == cause).collect()
     };
@@ -204,7 +224,9 @@ fn set_covers_required_boundaries_and_refusal_causes() {
 #[test]
 fn parser_refuses_inconsistent_or_ambiguous_sets() {
     let text = String::from_utf8(tiny_vector_file()).unwrap();
-    let refuse = |from: &str, to: &str, why: &str| {
+    // Each edit must be refused by the rule named in `expect`, not by an
+    // earlier rule that happens to catch the same edit.
+    let refuse = |from: &str, to: &str, expect: &str, why: &str| {
         assert_eq!(
             text.matches(from).count(),
             1,
@@ -215,62 +237,168 @@ fn parser_refuses_inconsistent_or_ambiguous_sets() {
             .err()
             .unwrap_or_else(|| panic!("accepted: {why}"))
             .to_string();
-        println!("{why}: {error}");
+        assert!(error.contains(expect), "{why}: `{expect}` not in: {error}");
     };
     refuse(
         "\"1735880461161533969\"],\n      \"bytes\": \"01 db0f4940",
         "\"1735880461161533969\"],\n      \"bytes\": \"01 db0f4941",
+        "value 0x40490fdb encodes as db0f4940, but the file says db0f4941",
         "a hand-written byte disagrees with its value",
     );
-    refuse("\"0x7fc01234\"", "\"0x7FC01234\"", "uppercase float bits");
     refuse(
-        "\"0x80000000\"",
-        "\"0x8000000\"",
+        "\"0x7fc01234\"",
+        "\"0x7FC01234\"",
+        "`0x7FC01234` is not a canonical float32 value",
+        "uppercase float bits",
+    );
+    // Value and bytes agree, so only the width rule can refuse this.
+    refuse(
+        "\"0x80000000\", \"0\", \"0\", \"0\", \"0\"],\n      \"bytes\": \"00 00000080",
+        "\"0x8000000\", \"0\", \"0\", \"0\", \"0\"],\n      \"bytes\": \"00 00000008",
+        "`0x8000000` is not a canonical float32 value",
         "float bits of the wrong width",
     );
-    refuse("\"67305985\"", "\"+67305985\"", "non-canonical decimal");
-    refuse("\"2147483646\"", "\"02147483646\"", "leading zero");
+    refuse(
+        "\"67305985\"",
+        "\"+67305985\"",
+        "`+67305985` is not a canonical int32 value",
+        "non-canonical decimal",
+    );
+    refuse(
+        "\"2147483646\"",
+        "\"02147483646\"",
+        "`02147483646` is not a canonical int32 value",
+        "leading zero",
+    );
     refuse(
         "\"4294967295\"",
         "\"4294967296\"",
+        "`4294967296` is not a canonical uint32 value",
         "out of range for uint32",
     );
     refuse(
         "\"name\": \"maximum\"",
         "\"name\": \"zeros\"",
+        "case name `zeros` is repeated",
         "repeated case name",
     );
-    refuse("\"wire_len\": 29", "\"wire_len\": 30", "wire_len disagrees");
-    refuse("\"offset\": 17", "\"offset\": 18", "padding gap");
+    refuse(
+        "\"wire_len\": 29",
+        "\"wire_len\": 30",
+        "wire_len 30 differs from the layout's 29 octets",
+        "wire_len disagrees",
+    );
+    refuse(
+        "\"offset\": 17",
+        "\"offset\": 18",
+        "field `e_unsigned32` starts at 18, expected 17",
+        "padding gap",
+    );
     refuse(
         "\"name\": \"z_unsigned64\"",
         "\"name\": \"a_unsigned64\"",
+        "field `a_unsigned64` breaks canonical name order",
         "layout out of name order",
     );
     refuse(
         "\"format\": \"neuradix.device-vectors.v1\"",
         "\"format\": \"neuradix.device-vectors.v2\"",
+        "format `neuradix.device-vectors.v2` is not",
         "unknown format",
     );
     refuse(
         "\"contract\":",
         "\"extra\": 1, \"contract\":",
+        "unknown field `extra`",
         "unknown field",
     );
     refuse(
         "\"cause\": \"peer\",\n      \"peer_wire_id\": \"\",",
         "\"cause\": \"peer\",\n      \"peer_wire_id\": \"sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a\",",
+        "`peer-empty` must isolate cause `peer`, but its data shows []",
         "a malformed case that is actually valid",
     );
     refuse(
         "\"name\": \"bool-high-bit\",\n      \"cause\": \"bool-range\",\n      \"peer_wire_id\": \"sha256:886b194151a1034392cdfbb37692f44a756ad9841dae889a5c84b23de39e207a\"",
         "\"name\": \"bool-high-bit\",\n      \"cause\": \"bool-range\",\n      \"peer_wire_id\": \"legacy-unversioned\"",
+        "`bool-high-bit` must isolate cause `bool-range`, but its data shows [BoolRange, Peer]",
         "a malformed case with two causes",
+    );
+    // A short or long payload that also carries a bad bool octet would not
+    // isolate the length check.
+    refuse(
+        "\"bytes\": \"01 db0f4940 01020304 0102030405060708 11121314 11121314151617\"",
+        "\"bytes\": \"02 db0f4940 01020304 0102030405060708 11121314 11121314151617\"",
+        "`short-by-one` must isolate cause `length`, but its data shows [BoolRange, Length]",
+        "a short payload with a bool octet out of range",
+    );
+    refuse(
+        "\"bytes\": \"01 db0f4940 01020304 0102030405060708 11121314 1112131415161718 00\"",
+        "\"bytes\": \"ff db0f4940 01020304 0102030405060708 11121314 1112131415161718 00\"",
+        "`long-by-one` must isolate cause `length`, but its data shows [BoolRange, Length]",
+        "a long payload with a bool octet out of range",
     );
     refuse(
         "\"peer_wire_id\": \"legacy-unversioned\"",
         "\"peer_wire_id\": \"legacy\\\"unversioned\"",
+        "`peer-legacy-unversioned`: peer_wire_id must be at most 96 of",
         "a peer string that cannot be embedded safely",
+    );
+}
+
+#[test]
+fn parser_requires_each_applicable_refusal_cause() {
+    let file: Value = serde_json::from_slice(&tiny_vector_file()).unwrap();
+    let without = |cause: Option<&str>| -> String {
+        let mut changed = file.clone();
+        let cases = changed["malformed"].as_array_mut().unwrap();
+        cases.retain(|case| cause.is_some_and(|cause| case["cause"] != cause));
+        let bytes = serde_json::to_vec(&changed).unwrap();
+        DeviceVectorSet::parse(&bytes).unwrap_err().to_string()
+    };
+    // No malformed case at all, or none for one cause, is refused: the set
+    // would otherwise pass with no refusal evidence for that cause.
+    for (cause, expect) in [
+        (None, "bool-range"),
+        (Some("bool-range"), "bool-range"),
+        (Some("length"), "length"),
+        (Some("peer"), "peer"),
+    ] {
+        let error = without(cause);
+        let expect = format!("a set needs at least one malformed case with cause `{expect}`");
+        assert!(error.contains(&expect), "{cause:?}: {error}");
+    }
+
+    // A layout without a bool needs no bool-range case, and cannot have one.
+    let wire_id = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    let mut minimal = serde_json::json!({
+        "format": "neuradix.device-vectors.v1",
+        "description": "A one-field layout with no bool.",
+        "contract": "io.neuradix.test/one-field@1.0.0",
+        "codec_id": "neuradix.scalar-le.v2",
+        "wire_id": wire_id,
+        "wire_len": 4,
+        "layout": [{ "name": "a", "type": "uint32", "offset": 0, "size": 4 }],
+        "vectors": [{ "name": "one", "values": ["1"], "bytes": "01000000" }],
+        "malformed": [
+            { "name": "short", "cause": "length", "peer_wire_id": wire_id, "bytes": "010000" },
+            { "name": "other-peer", "cause": "peer", "peer_wire_id": "", "bytes": "01000000" }
+        ]
+    });
+    let parsed = DeviceVectorSet::parse(&serde_json::to_vec(&minimal).unwrap()).unwrap();
+    assert_eq!(parsed.malformed.len(), 2);
+    minimal["malformed"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!(
+            { "name": "two", "cause": "bool-range", "peer_wire_id": wire_id, "bytes": "02000000" }
+        ));
+    let error = DeviceVectorSet::parse(&serde_json::to_vec(&minimal).unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("`two` must isolate cause `bool-range`, but its data shows []"),
+        "{error}"
     );
 }
 
@@ -318,7 +446,7 @@ fn checker_accepts_conforming_transcripts_and_tolerates_framing() {
         assert_pass(&report, &lines.join("\n"));
         assert_eq!(report.ignored_lines, 1);
         assert_eq!(report.tools.len(), 1);
-        // CRLF line endings and lines after END are tolerated.
+        // CRLF line endings and non-record lines after END are tolerated.
         let mut crlf = lines.join("\r\n");
         crlf.push_str("\r\nafter the run\r\n");
         let report = check_transcript(&set, &crlf, Execution::PhysicalBoard);
@@ -464,6 +592,40 @@ fn checker_fails_closed_on_every_kind_of_deviation() {
     let report = check_transcript(&set, "", Execution::HostNative);
     assert_eq!(report.verdict, Verdict::Fail);
     assert_eq!(report.executed, 0);
+
+    // An NRXV1 record outside BEGIN..END fails even when the run itself is
+    // complete: the capture missed the start of a run, or the device ran
+    // again after END (a reset, or a sketch that calls the harness in a loop).
+    for (after_end, record, why) in [
+        (true, base[begin].clone(), "a second run after END"),
+        (
+            true,
+            "NRXV1 BAD bool-two accepted".to_owned(),
+            "a divergent record after END",
+        ),
+        (true, "NRXV1 OVERFLOW".to_owned(), "an overflow after END"),
+        (false, base[enc].clone(), "a case record before BEGIN"),
+        (false, "NRXV1 END 1".to_owned(), "an END before BEGIN"),
+    ] {
+        let mut lines = base.clone();
+        if after_end {
+            lines.push(record);
+        } else {
+            lines.insert(begin, record);
+        }
+        let report = fails(lines, why);
+        let place = if after_end {
+            "after END"
+        } else {
+            "before BEGIN"
+        };
+        assert!(
+            report.problems.iter().any(|p| p.contains(place)),
+            "{why}: {:?}",
+            report.problems
+        );
+        assert_eq!(report.matched, EXPECTED_RECORDS, "{why}");
+    }
 }
 
 fn host_cpp_transcript(target: CppTarget, flags: &[&str]) -> String {
