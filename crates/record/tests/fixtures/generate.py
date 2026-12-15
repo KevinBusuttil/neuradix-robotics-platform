@@ -2,6 +2,7 @@
 
 Run with the adjacent pinned requirements. --check compares committed hex
 byte-for-byte; --memory DIR also creates regular-file workloads for RSS tests.
+Every check exits non-zero when it fails, also under `python -O`.
 """
 import argparse
 import hashlib
@@ -9,8 +10,17 @@ import importlib.metadata
 import io
 import json
 from pathlib import Path
+import sys
 
 from mcap.writer import CompressionType, IndexType, Writer
+
+PINNED = {"mcap": "1.3.1", "lz4": "4.4.4", "zstandard": "0.23.0"}
+
+
+def require(condition, message):
+    """Exit with status 1 unless condition holds; `python -O` cannot remove it."""
+    if not condition:
+        sys.exit("generate.py: check failed: " + message)
 
 
 def fixture(chunked, compression, attachment=False):
@@ -54,8 +64,8 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--memory", type=Path)
     args = parser.parse_args()
-    versions = {name: importlib.metadata.version(name) for name in ("mcap", "lz4", "zstandard")}
-    assert versions == {"mcap": "1.3.1", "lz4": "4.4.4", "zstandard": "0.23.0"}, versions
+    versions = {name: importlib.metadata.version(name) for name in PINNED}
+    require(versions == PINNED, f"pinned versions {PINNED}, installed {versions}")
     outputs = {}
     for name, chunked, compression, attachment in [
         ("uncompressed", False, CompressionType.NONE, False),
@@ -72,7 +82,8 @@ def main():
     root = Path(__file__).parent
     for name, text in outputs.items():
         if args.check:
-            assert (root / name).read_text() == text, name
+            require((root / name).read_text() == text,
+                    f"{name} differs from the regenerated output")
         else:
             (root / name).write_text(text)
     print(json.dumps(provenance, sort_keys=True))

@@ -3,8 +3,8 @@
 **Status:** recorded on 15 December 2026 as milestone step M02.02, against `main` at
 [`7d360d0`](https://github.com/KevinBusuttil/neuradix-robotics-platform/commit/7d360d084dc9a5072f2a2e3110ca624b676083b9)
 (the PR #37 merge) with this step's change to `crates/python/tests/worker.rs`. WP-A01 stays
-partial until the follow-up M02.02c below is closed and the independent Platform-lead review
-of M02.01 and M02.02 is done. M02.02a and M02.02b are fixed. Gate A stays open.
+partial until the independent Platform-lead review of M02.01 and M02.02 is done. The
+follow-ups M02.02a, M02.02b and M02.02c below are fixed. Gate A stays open.
 
 This note defines what a check does when a tool it needs is missing, for Rust, Python, C++, AVR,
 the MCU cross-builds and the independent recording tools. The audit behind it read every test
@@ -42,7 +42,7 @@ same way in both.
 | C++ | `g++`, `c++` or `clang++` | `neuradix-embedded-codegen:conformance` and `:wire_compatibility` | Fails: `C++ conformance requires g++, c++, or clang++`, or `required test compiler missing` | *Required host conformance tools* runs `g++ --version` |
 | AVR | `avr-g++` and `avr-size`, from `gcc-avr`, `avr-libc` and `binutils-avr` | The two tests in `neuradix-embedded-codegen:avr` | Ignored by default and listed with the reason. Run with `--ignored`, a missing compiler fails both tests. | Job *Arduino Uno codec ABI* installs the packages, prints both versions and runs the two tests once |
 | MCU cross-builds | Rust targets `thumbv6m-none-eabi`, `thumbv7em-none-eabihf` and `riscv32imc-unknown-none-elf`; `llvm-nm` from the `llvm-tools` component, or else a system `llvm-nm` | `tools/ci/mcu_actuator.sh`, which is not a cargo test | The script uses `set -euo pipefail`. A missing target fails the build, and a missing `llvm-nm` exits 1. The allocator, manifest-digest and provisioning-symbol checks capture the `llvm-nm` listing before searching it, so a failing `llvm-nm` stops the script; an allocator listing without an undefined symbol fails as blind. The footprint check fails unless the footprint symbol is listed. Before [M02.02b](#follow-ups), a failing `llvm-nm` read as `no heap allocator references`. | Job *MCU actuator cross-compilation* adds the targets and the component, then runs the script |
-| Independent recording tools | For `generate.py` and `verify_export.py`: a Python 3.13 virtual environment with `mcap` 1.3.1, `lz4` 4.4.4 and `zstandard` 0.23.0 from `crates/record/tests/fixtures/requirements.txt`. `memory.py` runs on the runner's `python3` with the standard library only. GNU time at `/usr/bin/time` for `memory.py` and `verify_export.py`. | `generate.py --check`, `memory.py` and `verify_export.py` in `crates/record/tests/fixtures`. These are not cargo tests; the Rust tests read the committed hex fixtures. | A missing package fails the import, a different version fails the version check, and a missing `/usr/bin/time` fails the run. Known gap: [M02.02c](#follow-ups). | Steps *Pinned Python for independent MCAP fixtures*, *Independent MCAP fixtures and bounded import* and *Independent MCAP export and bounded writer memory* |
+| Independent recording tools | For `generate.py` and `verify_export.py`: a Python 3.13 virtual environment with `mcap` 1.3.1, `lz4` 4.4.4 and `zstandard` 0.23.0 from `crates/record/tests/fixtures/requirements.txt`. `memory.py` runs on the runner's `python3` with the standard library only. GNU time at `/usr/bin/time` for `memory.py` and `verify_export.py`. | `generate.py --check`, `memory.py` and `verify_export.py` in `crates/record/tests/fixtures`. These are not cargo tests; the Rust tests read the committed hex fixtures. | A missing package fails the import, a different version fails the version check, and a missing `/usr/bin/time` fails the run. Every check exits non-zero when it fails, also under `python -O` or `PYTHONOPTIMIZE`. Before [M02.02c](#follow-ups) the checks were bare `assert`s, which those options remove. | Steps *Pinned Python for independent MCAP fixtures*, *Independent MCAP fixtures and bounded import* and *Independent MCAP export and bounded writer memory* |
 
 The trusted Python launcher refuses to run as root. Run as root, the `neuradix-python` suites
 fail with `ResourceSetup { stage: Privileges }`. That is the intended refusal, not a missing
@@ -76,8 +76,8 @@ required job, and no other step passes `--ignored` or `--include-ignored`.
 ## Follow-ups
 
 These are the gaps that M02.02 left. None is a plain missing-tool path. M02.02a is outside the
-missing-tool scope altogether; it was found while verifying M02.02. M02.02a and M02.02b are now
-fixed. M02.02 stays open until M02.02c is closed and its independent review is done.
+missing-tool scope altogether; it was found while verifying M02.02. M02.02a, M02.02b and
+M02.02c are now fixed. M02.02 stays open until its independent review is done.
 
 - **M02.02a · Inventory self-test mutation dropped (fixed).** The self-test of
   `tools/ci/check_claim_inventory.py` built its *merge into another branch* mutation from the
@@ -108,10 +108,15 @@ fixed. M02.02 stays open until M02.02c is closed and its independent review is d
   in this step's measurements, 2 of 1,200 runs of the pipe with the toolchain's `llvm-nm` and
   131 of 200 on the riscv32imc objects with LLVM 18's; a reviewer saw 5 of 200 on the thumbv6m
   objects with the toolchain's. That listing is now captured first too.
-- **M02.02c · Recording-tool checks under optimisation.** The content checks in `generate.py`,
-  `verify_export.py` and `memory.py` are bare `assert`s: the version pins, the fixture bytes, the
-  record structure, the RSS budgets and the growth limit. Under `python -O` or `PYTHONOPTIMIZE`,
-  Python removes them, so a violation reports success. The exit-status checks
-  (`subprocess.run(..., check=True)`) and the reader's CRC validation still apply. The workflow
-  sets neither option. The fix is to replace the asserts with explicit checks that exit
-  non-zero.
+- **M02.02c · Recording-tool checks under optimisation (fixed).** The content checks in
+  `generate.py`, `verify_export.py` and `memory.py` were bare `assert`s: the version pins, the
+  fixture bytes, the record structure, the RSS budgets and the growth limit. Under `python -O`
+  or `PYTHONOPTIMIZE`, Python removed them, so a violation reported success. `verify_export.py`
+  then still printed its `exact semantic/structure/CRC agreement` line, even for a file that
+  another writer had made. The exit-status checks (`subprocess.run(..., check=True)`) still
+  applied, and so did the reader's CRC validation. But `mcap` 1.3.1 checks a data-section CRC
+  only when it is non-zero and never checks the footer's summary CRC, so a wrong summary CRC or
+  a zero data-section CRC also passed. The workflow sets neither option. The 26 asserts are now
+  29 explicit checks, each of which exits with status 1 and names what failed: the three chained
+  comparisons in `verify_export.py`, for the two CRCs and the file magic, became two checks
+  each.
