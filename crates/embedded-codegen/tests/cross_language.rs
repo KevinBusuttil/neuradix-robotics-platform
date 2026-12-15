@@ -30,13 +30,17 @@ const DEPTH_BYTES: [u8; 16] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x3f,
 ];
 
-/// Binary64 bit patterns that must cross both languages bit for bit.
-const SPECIALS: [u64; 9] = [
+/// Binary64 bit patterns that must cross both languages bit for bit. The
+/// signalling NaNs (quiet bit 51 clear) catch a decoder that quietens NaNs,
+/// as a pass through x87 registers would.
+const SPECIALS: [u64; 11] = [
     0x8000_0000_0000_0000, // -0.0
     0x7ff0_0000_0000_0000, // +infinity
     0xfff0_0000_0000_0000, // -infinity
     0x7ff8_0000_0000_0001, // quiet NaN with a payload
     0xfff8_0000_0000_0000, // negative quiet NaN
+    0x7ff0_0000_0000_0001, // signalling NaN, smallest payload
+    0xfff4_0000_0000_0000, // negative signalling NaN
     0x0000_0000_0000_0001, // smallest subnormal
     0x000f_ffff_ffff_ffff, // largest subnormal
     0x0010_0000_0000_0000, // smallest normal
@@ -279,8 +283,9 @@ int main() {{
     );
 }
 
-/// Binary64 signed zero, infinities, NaN payloads, subnormals and the finite
-/// extremes decode and re-encode bit for bit in both languages.
+/// Binary64 signed zero, infinities, quiet and signalling NaN payloads,
+/// subnormals and the finite extremes decode and re-encode bit for bit in both
+/// languages.
 #[test]
 fn binary64_special_values_cross_both_languages_bit_exactly() {
     let dir = TempDir::new("binary64-specials");

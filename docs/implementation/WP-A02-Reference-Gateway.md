@@ -205,13 +205,15 @@ reverted. Each made at least one test fail:
 | --- | --- |
 | Decoding with the decoder's own `WIRE_ID` | decoder unit test |
 | Skipping `verify_layout` | I3, I5 |
-| Skipping the decoder-registration check | I5 |
+| Skipping the decoder-registration check | I5; since M02.03, `conformance.rs` C1 (codec) and C8 (schema ID and wire ID, each alone and together) |
 | Skipping the board-table comparison | I6 |
 | Skipping the unrouted-channel check | I3, I4 |
 
 CI runs `cargo test -p neuradix-gateway` and both example invocations in the
 step "Reference gateway regressions and example"; the foreign-manifest run
-must exit 2.
+must exit 2. Since M02.03 it must also print only the banner on stdout and end
+stderr with the exact contract error, and `tests/conformance.rs` (C1 to C8)
+adds the RFC-0024 cases.
 
 ## What this satisfies, and what remains
 
@@ -224,8 +226,8 @@ reports the full digest with sourced identities.
 
 This increment merged in PR #34 (`ffa6510`). WP-A02 stays **open** until RFC-0024
 records the compact-ID, collision and migration rules normatively. M02.03
-drafted [RFC-0024](../rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) as Proposed; it is adopted
-through design review, not by its author. Session
+drafted [RFC-0024](../rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) as Proposed; it can be adopted
+only through design review, never by its author. Session
 binding stays in WP-B06: full manifest exchange, authentication, reconnect and
 reboot, replay and duplicate handling. The NRX-EMB-005 board-reported identity
 also depends on WP-B06 and board execution. Gate A remains open.

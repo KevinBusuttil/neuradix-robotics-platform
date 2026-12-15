@@ -3,10 +3,12 @@
 //! A wrong codec, a compact-ID collision and a forged digest-and-table pair
 //! are refused at configuration, before any traffic, on every surface that
 //! carries them: the configured manifest, the decoder registrations and the
-//! compiled board table. Real legacy traffic from the c8aa467 producer is
-//! refused at the envelope, and the same records are accepted once migrated.
-//! A hand-assembled frame, with a CRC computed here, checks the wire format
-//! independently of the transport crate.
+//! compiled board table. A decoder registered for another schema or wire
+//! identity is refused the same way. Every payload of the authentic c8aa467
+//! recording, carried in the frame layer of that era with no channel envelope,
+//! is refused at the envelope, and the same records are accepted once
+//! migrated. A hand-assembled frame, with a CRC computed here, checks the wire
+//! format independently of the transport crate.
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -21,8 +23,8 @@ use neuradix_gateway::reference::{
     generated::channel_table::{CHANNELS, MANIFEST_DIGEST},
 };
 use neuradix_gateway::{
-    BoardTable, Delivered, FrameOutcome, GeneratedDecoder, InitError, Registration, Rejection,
-    Route, RoutingTable,
+    BoardTable, Delivered, FrameOutcome, GeneratedDecoder, Handle, InitError, Registration,
+    Rejection, Route, RoutingTable,
 };
 use neuradix_record::{LegacyProvenance, NativeRecording, Recording, migrate_legacy_scalar};
 
@@ -90,22 +92,79 @@ fn run(frames: &[Vec<u8>]) -> (Vec<FrameOutcome>, Recorder) {
     (out, r)
 }
 
-/// A decoder identical to `VehicleDepth` except for the codec it claims.
-struct OtherCodec;
-impl GeneratedDecoder for OtherCodec {
-    const TYPE_NAME: &'static str = "OtherCodec";
-    const WIRE_LEN: usize = VehicleDepth::WIRE_LEN;
-    const SCHEMA_ID: &'static str = VehicleDepth::SCHEMA_ID;
-    const CODEC_ID: &'static str = "neuradix.scalar-le.v1";
-    const WIRE_ID: &'static str = VehicleDepth::WIRE_ID;
-    fn decode(_: &[u8], _: &str) -> Option<Self> {
-        Some(Self)
-    }
+/// A hand-written decoder with `VehicleDepth`'s length that claims the given
+/// codec, schema ID and wire ID. Registration must refuse it before traffic,
+/// so its handler never runs.
+macro_rules! decoder_claiming {
+    ($name:ident, codec: $codec:expr, schema: $schema:expr, wire: $wire:expr) => {
+        struct $name;
+        impl GeneratedDecoder for $name {
+            const TYPE_NAME: &'static str = stringify!($name);
+            const WIRE_LEN: usize = VehicleDepth::WIRE_LEN;
+            const SCHEMA_ID: &'static str = $schema;
+            const CODEC_ID: &'static str = $codec;
+            const WIRE_ID: &'static str = $wire;
+            fn decode(_: &[u8], _: &str) -> Option<Self> {
+                Some(Self)
+            }
+        }
+        impl Handle<$name> for Recorder {
+            fn handle(&mut self, _: &ChannelBinding, _: $name) {
+                panic!("never routed");
+            }
+        }
+    };
 }
-impl neuradix_gateway::Handle<OtherCodec> for Recorder {
-    fn handle(&mut self, _: &ChannelBinding, _: OtherCodec) {
-        panic!("never routed");
-    }
+
+// Identical to `VehicleDepth` except for the codec it claims.
+decoder_claiming!(
+    OtherCodec,
+    codec: "neuradix.scalar-le.v1",
+    schema: VehicleDepth::SCHEMA_ID,
+    wire: VehicleDepth::WIRE_ID
+);
+
+/// Identities of the equal-width `range` contract (two `float64` fields,
+/// 16 bytes), pinned here and checked against its source in `c8`.
+const RANGE_SCHEMA_ID: &str =
+    "sha256:78e717e431fd552e32b10d22f615ae9f3d943fe4e5b3cc5025fa68b33fbb3a58";
+const RANGE_WIRE_ID: &str =
+    "sha256:12adfc09fd06670e5aed5ce37d0d87b89593d6e56803d17ff49fc0aac7b0e4e2";
+
+// Right codec, schema ID and length; another wire ID.
+decoder_claiming!(
+    OtherWireId,
+    codec: VehicleDepth::CODEC_ID,
+    schema: VehicleDepth::SCHEMA_ID,
+    wire: RANGE_WIRE_ID
+);
+// Right codec, wire ID and length; another schema ID.
+decoder_claiming!(
+    OtherSchema,
+    codec: VehicleDepth::CODEC_ID,
+    schema: RANGE_SCHEMA_ID,
+    wire: VehicleDepth::WIRE_ID
+);
+// What a decoder generated from `range` claims: right codec and length, and
+// both identities of another contract.
+decoder_claiming!(
+    RangeDecoder,
+    codec: VehicleDepth::CODEC_ID,
+    schema: RANGE_SCHEMA_ID,
+    wire: RANGE_WIRE_ID
+);
+
+/// Initialise the reference gateway with decoder `T` registered on the
+/// vehicle-depth route (compact ID 1) in place of `VehicleDepth`.
+fn with_depth_decoder<T: GeneratedDecoder>() -> Result<(), InitError>
+where
+    Recorder: Handle<T>,
+{
+    let mut routes = reference::expected_routes::<Recorder>().unwrap();
+    let depth = routes.remove(0);
+    assert_eq!(depth.expected.compact_id(), 1);
+    routes.insert(0, Route::new(depth.expected, Registration::of::<T>()));
+    Table::new(reference::MANIFEST_JSON, reference::board_table(), routes).map(|_| ())
 }
 
 #[test]
@@ -126,15 +185,8 @@ fn c1_a_wrong_codec_is_refused_on_every_configuration_surface() {
         ))
     );
     // Decoder registration: right schema, wire ID and length, other codec.
-    let mut routes = reference::expected_routes::<Recorder>().unwrap();
-    let depth = routes.remove(0);
-    assert_eq!(depth.expected.compact_id(), 1);
-    routes.insert(
-        0,
-        Route::new(depth.expected, Registration::of::<OtherCodec>()),
-    );
     assert_eq!(
-        Table::new(reference::MANIFEST_JSON, reference::board_table(), routes).map(|_| ()),
+        with_depth_decoder::<OtherCodec>(),
         Err(InitError::DecoderMismatch {
             compact_id: 1,
             decoder: "OtherCodec"
@@ -343,13 +395,14 @@ fn depth_values(r: &Recorder) -> Vec<(u16, f64, f64)> {
         .collect()
 }
 
-/// Every payload in the authentic legacy recording, framed as the c8aa467
-/// producer framed it (the frame layer is unchanged since that revision, and
-/// it had no channel envelope), is refused at the envelope. One opaque
-/// payload begins with the envelope magic byte and is refused for its
-/// version instead.
+/// Every payload of the authentic c8aa467 recording, framed here with the
+/// frame layer (byte-identical since c8aa467, which had no channel envelope)
+/// as an unenveloped link of that era would carry it, is refused at the
+/// envelope. The c8aa467 producer itself only wrote the recording; it framed
+/// nothing. One opaque payload begins with the envelope magic byte and is
+/// refused for its version instead.
 #[test]
-fn c6_real_legacy_traffic_never_reaches_a_handler() {
+fn c6_authentic_legacy_payloads_never_reach_a_handler() {
     let source = legacy_recording();
     let mut p = producer();
     let frames: Vec<Vec<u8>> = source
@@ -384,9 +437,9 @@ fn c6_real_legacy_traffic_never_reaches_a_handler() {
     assert_eq!(r.calls(), 0);
 }
 
-/// Migration is the only accepted path for legacy data: the migrated
+/// Migration is the only path that yields the recorded values: the migrated
 /// vehicle-depth records carry the reference channel's wire identity and
-/// decode to the recorded values. Sealing an unmigrated legacy payload is not
+/// decode to them. Sealing an unmigrated legacy payload is not
 /// detectable by the gateway (the envelope cannot see field order), which is
 /// why RFC-0024 requires migration with provenance before re-transmission.
 #[test]
@@ -423,4 +476,42 @@ fn c7_migrated_legacy_records_are_accepted_and_unmigrated_ones_would_swap() {
         .collect();
     let (_, r) = run(&unmigrated);
     assert_eq!(depth_values(&r), [(1, 0.25, 12.5), (1, 3.0, -1.0)]);
+}
+
+/// A decoder registration must match the expected layout in schema ID and wire
+/// ID, not only in codec (`c1`) and length (`init.rs` `i5`). Each decoder here
+/// has the right codec and length, so only those comparisons can refuse it.
+#[test]
+fn c8_a_decoder_for_another_schema_or_wire_identity_is_refused() {
+    let range = layout(&read("../cli/tests/fixtures/channels/range.yaml"));
+    assert_eq!(range.schema_id, RANGE_SCHEMA_ID);
+    assert_eq!(range.wire_id, RANGE_WIRE_ID);
+    assert_eq!(range.wire_len, VehicleDepth::WIRE_LEN);
+    assert_eq!(range.codec_id, VehicleDepth::CODEC_ID);
+    assert_ne!(RANGE_SCHEMA_ID, VehicleDepth::SCHEMA_ID);
+    assert_ne!(RANGE_WIRE_ID, VehicleDepth::WIRE_ID);
+
+    assert_eq!(
+        with_depth_decoder::<OtherWireId>(),
+        Err(InitError::DecoderMismatch {
+            compact_id: 1,
+            decoder: "OtherWireId"
+        })
+    );
+    assert_eq!(
+        with_depth_decoder::<OtherSchema>(),
+        Err(InitError::DecoderMismatch {
+            compact_id: 1,
+            decoder: "OtherSchema"
+        })
+    );
+    assert_eq!(
+        with_depth_decoder::<RangeDecoder>(),
+        Err(InitError::DecoderMismatch {
+            compact_id: 1,
+            decoder: "RangeDecoder"
+        })
+    );
+    // Control: the generated decoder itself is accepted on the same route.
+    assert_eq!(with_depth_decoder::<VehicleDepth>(), Ok(()));
 }

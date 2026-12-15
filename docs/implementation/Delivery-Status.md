@@ -759,10 +759,12 @@ Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, fast-forwarde
 independent review, and M01 stays open.
 
 **Decision status.** [RFC-0024](../rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) is drafted with status **Proposed** and is not adopted. Its
-section 1 records who can adopt it: the platform lead, through design review, after an independent
-review by the Embedded role, as the A02 row of the
-[M01 decision record](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages)
-proposes. The author cannot adopt it. For this automated draft the author is the person who
+section 1 records who can adopt it, as a proposal. The A02 row of the
+[M01 decision record](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages),
+itself a proposal for the owners to accept or change, names the platform lead, through design
+review. The RFC proposes that an independent review by the Embedded role comes first, and that
+another platform-level owner or an external design reviewer adopts it if the platform lead directed
+this draft. The author cannot adopt it. For this automated draft the author is the person who
 directed the session. Neither the session nor an automated review can adopt it. No role holder is
 confirmed and no written design-review procedure exists, so adoption cannot happen yet. WP-A02 stays
 open.
@@ -776,8 +778,8 @@ gaps against the M02.03 cases:
   claimed in the Gate A note but untested.
 - Identity: no test showed that a semantic edit with identical offsets is refused.
 - Gateway: it was never configured with a wrong codec, a compact-ID collision or a board table
-  compiled from the foreign manifest, and it never received the real legacy traffic. The CI step
-  for the foreign manifest checked only exit status 2. Nothing checked that the foreign-manifest
+  compiled from the foreign manifest, and it never received the authentic legacy payloads. The CI
+  step for the foreign manifest checked only exit status 2. Nothing checked that the foreign-manifest
   fixture is what its description says.
 - Host and board: the shared constants of the manifest and the board table were duplicated without
   a parity test, and their different reports of a non-adjacent duplicate ID were untested.
@@ -791,24 +793,32 @@ gaps against the M02.03 cases:
   contract and its errors; the manifest, digest and collision rules; the envelope, board table,
   gateway and its CLI contract; a definition of foreign routes; compatibility; legacy migration and
   provenance; the boundary between configured claims and a WP-B06 board-reported session; the
-  conformance fixtures; rejected alternatives; and nine open questions. Q1 is a conflict with spec
-  §10.4: any version change, a patch release included, changes the wire identity.
+  conformance fixtures; rejected alternatives; and ten open questions. Q1 is a conflict with spec
+  §10.4: any version change, a patch or minor release included, changes the wire identity, and
+  scalar v2 has no optional fields. Q10 is the deployment identity that spec §10.6 requires compact
+  IDs to resolve to, which no manifest entry carries.
 - `crates/embedded-codegen/tests/cross_language.rs`, 4 tests: a Rust sender and a reordered C++
   receiver agree on hand-written bytes in both directions of the encoding; both languages refuse the
   same bytes under eight foreign peer identities (schema ID, the v1 and another codec label, the
   equal-width range contract, a unit change, a patch release, the unversioned legacy label, empty),
-  and C++ leaves its output unchanged; nine binary64 special values cross both languages bit for
-  bit; a unit change or patch release changes both identities with identical offsets and is
-  refused by `verify_layout`, while description and delivery edits change neither.
-- `crates/gateway/tests/conformance.rs`, 7 tests: a wrong codec refused in the configured manifest,
+  and C++ leaves its output unchanged; eleven binary64 special values, two of them signalling NaNs,
+  cross both languages bit for bit; a unit change or patch release changes both identities with
+  identical offsets and is refused by `verify_layout`, while description and delivery edits change
+  neither.
+- `crates/embedded-codegen/tests/wire_compatibility.rs`: two binary32 signalling NaNs added to the
+  special values that cross both languages.
+- `crates/gateway/tests/conformance.rs`, 8 tests: a wrong codec refused in the configured manifest,
   a decoder registration and the board table (`c1`); collisions, adjacent and not, in the manifest
   and the board table (`c2`); forged digest and table pairs, including a self-consistent foreign
   board table that the transport alone accepts (`c3`); the foreign fixture rebuilt from its sources
   (`c4`); a frame assembled by hand with a bitwise CRC-32 that equals the producer's and is
-  delivered (`c5`); every payload of the real c8aa467 recording, framed as that producer framed
-  it, refused at the envelope with no handler call (`c6`); and the migrated records accepted with
-  their recorded values, while unmigrated ones sealed by a configured producer arrive swapped,
-  which the RFC states as a limit (`c7`).
+  delivered (`c5`); every payload of the authentic c8aa467 recording, framed here with the frame
+  layer of that era (byte-identical since c8aa467) and no envelope, refused at the envelope with no
+  handler call (`c6`; the c8aa467 producer only wrote the recording and framed nothing); the
+  migrated records accepted with their recorded values, while unmigrated ones sealed by a
+  configured producer arrive swapped, which the RFC states as a limit (`c7`); and decoders with the
+  right codec and length but another schema ID, another wire ID, or both, as a decoder generated
+  from the equal-width `range` contract claims, refused at registration (`c8`).
 - `crates/embedded-transport/tests/channel.rs` test `t7`: the board table and host manifest share
   their constants, accept the same limits, refuse one past each, and both refuse `[1, 2, 1]`.
 - CI: the foreign-manifest run now also requires banner-only stdout and the exact contract error
@@ -821,6 +831,27 @@ gaps against the M02.03 cases:
   `61ebc3a` (PR #43), and its pull request's CI is recorded above.
 
 No library, generator or CLI behaviour changed.
+
+**Review follow-up.** An automated adversarial review of the first M02.03 commit (`fb00ce3`) ran two
+reviewers, one for the fixtures and CI and one for the RFC and notes, each followed by a verifier
+that tried to refute every finding. It is recorded as a check, not as the independent review. The
+second commit on this branch applies every confirmed finding:
+
+- Fixtures: `c8` and the signalling NaNs above close two gaps where a fault survived the whole
+  suite (a registration check without its schema-ID or wire-ID comparison; a decoder that quietens
+  NaNs). `c6`, its module documentation and this record no longer say the c8aa467 producer framed
+  its payloads, and the `c7` documentation no longer calls migration the only accepted path.
+- RFC-0024: the §10.6 requirement is split, and its deployment-identity part is marked not met
+  (Q10); the §10.4 minor-version conflict is recorded and Q1 widened; the `schema_id` preimage
+  shape is spelled out, with worked examples for both identities; the adoption authority is marked
+  as a proposal, with a fallback adopter, rule 2 and the proposed review-then-adopt order; a rule
+  for board-reported identities that differ from configured ones; the legacy-envelope statement
+  limited to the authentic payloads; and corrections to a cross-reference, the wrapper alternative,
+  the `avr-uno` error behaviour and the regression commands.
+- Notes: the backlog, Gate A and reference gateway notes say the RFC can be adopted only through
+  design review, never by its author; the backlog no longer calls the draft complete; the reference
+  gateway note records the tightened CI check and `c1` to `c8`; Capability Status no longer says
+  "real legacy traffic".
 
 **Checks traced:** WP-A02 acceptance: reordered endpoints, mixed codecs, ID collisions and the
 migration fixture. NRX-PLAT-004 and §10.6, through the RFC's requirement table. ACC-02 (board and
@@ -837,7 +868,7 @@ the intended changes afterwards.
 | `main` CI after PR #43 | Actions API, run 49641989790 on `61ebc3a` (push to `main`) | All jobs pass | PASS, all five jobs; the inventory job rejected 30 of 30, and the test job printed the three MCAP evidence lines | Self |
 | Format and lints | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS, after `cargo fmt` reflowed the two new test files | Self |
 | Brief's regression commands | `cargo test --locked -p neuradix-contracts --test channel_manifest`; `-p neuradix-embedded-codegen --test channel_binding --test wire_compatibility`; `-p neuradix-record --test legacy_migration` | Pass | PASS: 7, 12 and 10 tests | Self |
-| New fixtures | `-p neuradix-embedded-codegen --test cross_language`; `-p neuradix-embedded-transport --test channel`; `-p neuradix-gateway` | Pass | PASS: 4; 7, including `t7`; 31, including `c1` to `c7` | Self |
+| New fixtures | `-p neuradix-embedded-codegen --test cross_language`; `-p neuradix-embedded-transport --test channel`; `-p neuradix-gateway` | Pass | PASS on `fb00ce3`: 4; 7, including `t7`; 31, including `c1` to `c7` | Self |
 | Fixtures detect their faults | One change at a time: an expected byte of the literal vector; the C++ generator without its wire-ID comparison; the Rust generator without it; the gateway without its decoder codec comparison; without its board-to-manifest equality check; the board envelope without its magic, version and tag checks | Each fails the intended test | PASS: the byte change failed both tests that use the vector; the C++-only and Rust-only changes each failed `both_languages_refuse_foreign_peer_identities` in their own harness; the three gateway and transport changes failed `c1`, `c3` and `c6` respectively, each with 6 of 7 passing | Self |
 | CI step | The new foreign-manifest block run locally; then with the reference manifest, and with a wrong expected banner | Pass; fail; fail | PASS: exit 2, banner only, the exact error line; both negative variants failed the step | Self |
 | Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python` | Pass | PASS: 604 passed, 0 failed, 5 ignored, in 152 suites | Self |
@@ -847,7 +878,13 @@ the intended changes afterwards.
 | Legacy fixture is authentic | `crates/record/tests/fixtures/legacy-scalar-c8aa467/generate.sh --check` | Byte-identical regeneration from c8aa467 | PASS: `legacy fixture matches c8aa4671bcee8739354beb7880551db7f64314fa`; the temporary worktree was removed | Self |
 | Links, whitespace and privacy | Scripted check of relative links and anchors, including `<a name>` anchors, in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken among 398 relative links and anchors in the 9 changed Markdown files; `git diff --check` silent; the only match is this repository's own URL | Self |
 | AVR, MCU and release reservation jobs | Not run locally: no code they build changed | n/a | NOT RUN; CI runs them on the pull request | n/a |
-| CI on this branch | Run by the pull request's CI | All five jobs pass | See the pull request | CI |
+| CI on this branch, first commit | Actions API: push run 49652792244 and pull-request run 49652833953 on `fb00ce3` (PR #44) | All five jobs pass | PASS: five of five jobs in each run; the logs show `cross_language`, `c1` to `c7` and `t7` running, and the foreign-manifest banner and error line matching | CI |
+| Automated adversarial review | Two reviewers (fixtures and CI; RFC and notes) on `fb00ce3`, each followed by a refuting verifier | Findings verified before they are applied | Fixtures: 4 findings, all confirmed (3 minor, 1 nit). RFC and notes: 15 findings; 14 confirmed (1 major, 6 minor, 7 nit), 1 refuted (the codegen golden vectors encode with the standard library's `to_le_bytes`, not the codec under test; the RFC now also says they share the field order of `WireLayout`). All 18 confirmed findings applied (see Review follow-up). The Codex review of `fb00ce3` reported no findings. An automated check, not the Embedded review | Automated |
+| Follow-up fixtures | `cargo test --locked -p neuradix-embedded-codegen --test cross_language --test wire_compatibility`; `-p neuradix-gateway --test conformance` | Pass | PASS: 4 and 5; 8, including `c8` | Self |
+| Follow-up fixtures detect their faults | One change at a time, each run against the `fb00ce3` fixtures and then the follow-up ones: the gateway registration check without its wire-ID comparison, without its schema-ID comparison, and without both (each replaced by an always-false test, so the build stays warning-free); the Rust decoder quietening binary64 NaNs, then binary32 NaNs; the C++ decoder quietening both | Survives the old fixtures; fails the new ones | PASS: against the `fb00ce3` fixtures, all six changes passed every test (exit 0), as the review found. Against the follow-up fixtures, each gateway change failed only `c8` (7 of 8 passing); binary64 quietening failed `binary64_special_values_cross_both_languages_bit_exactly`; binary32 quietening failed `mixed_scalar_boundaries_and_invalid_input_match_across_languages`; the C++ change failed both | Self |
+| Follow-up re-run | `cargo fmt --all --check`; clippy as above; the RFC's five regression commands; `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`; `cargo doc` with `RUSTDOCFLAGS="-D warnings"`; the claim inventory self-test; links, `git diff --check` and the privacy search on the 6 changed Markdown files | Pass | PASS: fmt and clippy clean; regression commands 7; 21 (7, 5, 4, 1 and 4); 7; 32; 10; workspace 605 tests passed, 0 failed, 5 ignored in 96 test binaries and doc-test suites, counted per test line, and the only difference from the `fb00ce3` run is `c8`; documentation without warnings; inventory 30 of 30 and 31 of 31; 0 broken links; the only name or URL match is this repository's own URL | Self |
+| Not re-run for the follow-up | `neuradix-python` as `nobody`; `generate.sh --check` | n/a | NOT RUN: neither the Python crate nor the legacy fixture changed since the runs above | n/a |
+| CI on this branch, follow-up commit | Run by the pull request's CI after this record was written | All five jobs pass | NOT RUN at recording time; see the pull request | CI |
 | Independent Embedded review | Not yet requested | n/a | NOT RUN | Embedded |
 | RFC-0024 adoption | Design review led by the platform lead | n/a | NOT RUN: no role holder and no written procedure | Platform lead |
 

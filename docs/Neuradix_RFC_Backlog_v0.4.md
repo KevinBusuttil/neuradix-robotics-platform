@@ -39,7 +39,7 @@ PR #7 integrated these RFCs and their prototype implementations into main. Their
 | 0026 | Durable Runs, Workers and Artifact Identity | D01/D02: leases, retry/cancel, duplicate completion, partial results and retention |
 | 0027 | Site Independence and Enterprise Operations | D03/D04/F01: discovery, freshness, access/quotas, backup and HA evidence |
 
-The [Gate A implementation note](implementation/Gate-A-Embedded-Wire-and-ABI.md) records the implemented scalar v2 wire/ABI decision, compatibility rules and evidence for part of 0024. [RFC-0024](rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) drafts the complete decision, covering transport binding, compact IDs and migration, with status Proposed (M02.03). It is adopted through design review, not by its author.
+The [Gate A implementation note](implementation/Gate-A-Embedded-Wire-and-ABI.md) records the implemented scalar v2 wire/ABI decision, compatibility rules and evidence for part of 0024. [RFC-0024](rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) drafts the decision, covering transport binding, compact IDs and migration, with status Proposed (M02.03) and ten open questions. It can be adopted only through design review, never by its author.
 
 Reserved slots are backlog entries. Apart from 0024, drafted as Proposed in M02.03, their RFC files do not yet exist. Each implementation package must submit the needed decision text and alternatives before stabilising its public contract.
 
