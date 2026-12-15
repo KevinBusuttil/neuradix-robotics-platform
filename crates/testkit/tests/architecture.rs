@@ -2,13 +2,17 @@
 //! plan. The packages and their normal dependencies come from
 //! `cargo metadata`, so target-specific and dotted tables, quoted keys,
 //! inherited, optional and renamed (`package =`) dependencies are all read.
-//! Every workspace package under `crates/`, at any depth, needs a rule, and
-//! every path dependency of one must be a workspace package. Cargo already
-//! prevents dependency *cycles*; this test additionally prevents forbidden
-//! *directions* (for example, `contracts` must depend on no internal crate, and
-//! nothing may depend on `cli` or `testkit` as a normal dependency). Dev and
-//! build dependencies are not checked, nor are dependencies that arrive
-//! through registry or git packages.
+//! A dependency is internal when it names a workspace package, wherever cargo
+//! takes it from. Every workspace package under `crates/`, at any depth, needs
+//! a rule, and every workspace package must be under `crates/` or
+//! `examples/`. Every local path package that `Cargo.lock` records must be a
+//! workspace member, so no excluded or outside package can stand between two
+//! crates, whatever brings it in. Cargo already prevents dependency *cycles*;
+//! this test additionally prevents forbidden *directions* (for example,
+//! `contracts` must depend on no internal crate, and nothing may depend on
+//! `cli` or `testkit` as a normal dependency). Not checked: dev and build
+//! dependencies, the dependencies of example packages, and dependencies that
+//! arrive through registry or git packages.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -108,11 +112,12 @@ fn workspace_root() -> PathBuf {
 #[derive(Debug)]
 struct Package {
     name: String,
+    version: String,
     /// The directory holding the package's `Cargo.toml`, as cargo reports it.
     reported: PathBuf,
     /// The same directory, canonicalised.
     dir: PathBuf,
-    /// Internal (`neuradix-*`) normal dependencies, by real package name.
+    /// Normal dependencies on workspace packages, by real package name.
     internal: BTreeSet<String>,
     /// Normal path dependencies: real package name and canonical directory.
     path_deps: Vec<(String, PathBuf)>,
@@ -150,18 +155,25 @@ fn workspace(root: &Path) -> Workspace {
         String::from_utf8_lossy(&output.stderr)
     );
     let metadata: Value = serde_json::from_slice(&output.stdout).expect("cargo metadata JSON");
-    let mut packages: Vec<Package> = metadata["packages"]
-        .as_array()
-        .expect("packages")
+    let listed = metadata["packages"].as_array().expect("packages");
+    let names: BTreeSet<&str> = listed
+        .iter()
+        .map(|package| package["name"].as_str().expect("package name"))
+        .collect();
+    let mut packages: Vec<Package> = listed
         .iter()
         .map(|package| {
             let manifest = Path::new(package["manifest_path"].as_str().expect("manifest_path"));
             let reported = manifest.parent().expect("manifest directory").to_path_buf();
             Package {
                 name: package["name"].as_str().expect("package name").to_owned(),
+                version: package["version"]
+                    .as_str()
+                    .expect("package version")
+                    .to_owned(),
                 dir: canonical(&reported),
                 reported,
-                internal: internal_dependencies(package),
+                internal: internal_dependencies(package, &names),
                 path_deps: normal_dependencies(package)
                     .filter_map(|dependency| {
                         let path = dependency["path"].as_str()?;
@@ -199,14 +211,51 @@ fn normal_dependencies(package: &Value) -> impl Iterator<Item = &Value> {
         .filter(|dependency| dependency["kind"].is_null())
 }
 
-/// The internal (`neuradix-*`) normal dependencies of one `cargo metadata`
-/// package, by real package name even where the dependency is renamed.
-fn internal_dependencies(package: &Value) -> BTreeSet<String> {
+/// The normal dependencies of one `cargo metadata` package on workspace
+/// packages, by real package name even where the dependency is renamed, and
+/// whether it is declared by path, workspace, registry, git or `[patch]`.
+fn internal_dependencies(package: &Value, workspace: &BTreeSet<&str>) -> BTreeSet<String> {
     normal_dependencies(package)
         .map(|dependency| dependency["name"].as_str().expect("dependency name"))
-        .filter(|name| name.starts_with("neuradix-"))
+        .filter(|name| workspace.contains(name))
         .map(str::to_owned)
         .collect()
+}
+
+/// Packages that `Cargo.lock` records without a `source`, which makes them
+/// local path packages, and that are not workspace members, as
+/// `name version`. Cargo writes the lock file, and CI builds with `--locked`,
+/// so it lists every package the workspace resolves, for every dependency
+/// kind and platform and through any `[patch]` entry.
+fn local_packages_outside(root: &Path, packages: &[Package]) -> Vec<String> {
+    let lock = std::fs::read_to_string(root.join("Cargo.lock"))
+        .unwrap_or_else(|e| panic!("read {}: {e}", root.join("Cargo.lock").display()));
+    let members: BTreeSet<(&str, &str)> = packages
+        .iter()
+        .map(|package| (package.name.as_str(), package.version.as_str()))
+        .collect();
+    let (mut outside, mut entry) = (Vec::new(), None::<(String, String, bool)>);
+    for line in lock.lines().chain(std::iter::once("[end]")) {
+        if line.starts_with('[') {
+            if let Some((name, version, false)) = entry.take()
+                && !members.contains(&(name.as_str(), version.as_str()))
+            {
+                outside.push(format!("{name} {version}"));
+            }
+            if line == "[[package]]" {
+                entry = Some((String::new(), String::new(), false));
+            }
+        } else if let Some((name, version, sourced)) = entry.as_mut() {
+            if let Some(value) = line.strip_prefix("name = ") {
+                *name = value.trim_matches('"').to_owned();
+            } else if let Some(value) = line.strip_prefix("version = ") {
+                *version = value.trim_matches('"').to_owned();
+            } else if line.starts_with("source = ") {
+                *sourced = true;
+            }
+        }
+    }
+    outside
 }
 
 /// Whether a package is under `dir`, either as cargo reports it or once
@@ -331,7 +380,8 @@ fn every_manifest_under_crates_is_a_workspace_member() {
 }
 
 /// Every normal path dependency of a crate must be the workspace package of
-/// that name, so that no package outside the checks stands in between.
+/// that name in that directory. The lock-file test below catches the same
+/// packages by every route; this one names the crate that brings one in.
 #[test]
 fn path_dependencies_are_workspace_packages() {
     let all = workspace(&workspace_root()).packages;
@@ -339,6 +389,19 @@ fn path_dependencies_are_workspace_packages() {
     assert!(
         foreign.is_empty(),
         "path dependencies on packages outside the workspace: {foreign:?}"
+    );
+}
+
+/// A local path package outside the workspace would be out of reach of the
+/// checks above, whichever dependency kind, package or `[patch]` entry brings
+/// it in, so each one that `Cargo.lock` records must be a workspace member.
+#[test]
+fn every_local_package_is_a_workspace_member() {
+    let root = workspace_root();
+    let outside = local_packages_outside(&root, &workspace(&root).packages);
+    assert!(
+        outside.is_empty(),
+        "local packages in Cargo.lock that are not workspace members: {outside:?}"
     );
 }
 
@@ -402,8 +465,10 @@ impl Drop for TempDir {
 
 /// Builds a throwaway workspace whose manifests use the dependency forms
 /// below, and requires each internal normal dependency to be found, including
-/// in a nested member, while dev and build dependencies are not. A path
-/// dependency on an excluded package must be reported as foreign.
+/// in a nested member and on a member without the `neuradix-` prefix, while
+/// dev and build dependencies are not. A path dependency on an excluded
+/// package must be reported as foreign, and the lock file must show it as a
+/// local package outside the workspace.
 #[test]
 fn every_normal_dependency_form_is_read() {
     let temp =
@@ -419,7 +484,7 @@ fn every_normal_dependency_form_is_read() {
         "Cargo.toml",
         r#"[workspace]
 resolver = "3"
-members = ["a", "deep/nested/b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+members = ["a", "deep/nested/b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "u"]
 exclude = ["vendor/shim"]
 
 [workspace.dependencies]
@@ -442,6 +507,7 @@ neuradix-l = { path = "l" }
         ("j", "neuradix-j"),
         ("k", "neuradix-k"),
         ("l", "neuradix-l"),
+        ("u", "nrx-util"),
         ("vendor/shim", "shim"),
     ] {
         write(&format!("{dir}/Cargo.toml"), &package(name));
@@ -457,6 +523,7 @@ renamed = { package = "neuradix-c", path = "../c" }
 clock = { workspace = true }
 neuradix-k = { path = "../k", optional = true }
 neuradix-l = { workspace = true }
+nrx-util = { path = "../u" }
 shim = { path = "../vendor/shim" }
 
 [features]
@@ -498,6 +565,7 @@ neuradix-i = { path = "../i" }
         "neuradix-j",
         "neuradix-k",
         "neuradix-l",
+        "nrx-util",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -516,5 +584,20 @@ neuradix-i = { path = "../i" }
     assert!(
         foreign[0].starts_with("neuradix-a -> shim at "),
         "{foreign:?}"
+    );
+    let lock = Command::new(env!("CARGO"))
+        .args(["generate-lockfile", "--offline", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .output()
+        .expect("run cargo generate-lockfile");
+    assert!(
+        lock.status.success(),
+        "cargo generate-lockfile failed: {}",
+        String::from_utf8_lossy(&lock.stderr)
+    );
+    assert_eq!(
+        local_packages_outside(&root, &packages),
+        ["shim 0.0.0"],
+        "only the excluded package is local and outside"
     );
 }
