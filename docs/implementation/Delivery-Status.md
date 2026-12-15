@@ -228,15 +228,16 @@ links the record.
 | Whitespace | `git diff --check` | PASS | Self |
 | Links and anchors | Scripted check of relative targets and heading anchors | PASS, 0 broken | Self |
 | Privacy | Search for currency symbols, organisation and person names, emails and URLs other than this repository's | PASS | Self |
-| Package table | Script: owner roles match the plan, M02 steps match the guide, no package has its owner as reviewer, and each consumer or supplier relation matches the plan's dependencies | PASS, 8 of 8. It caught a wrong A02 relation, since corrected. | Self |
+| Package table | Script: owner roles match the plan, M02 steps match the guide, no package has its owner as reviewer, each consumer or supplier relation matches the plan's dependencies, and the reviewer owns a named consumer or supplier | PASS, 8 of 8. Negative tests confirmed it rejects a wrong relation or owner; it caught a wrong A02 relation during drafting. | Self |
 | Inputs coverage | Script: every M01 decision input and every M01.03 evidence class maps to an MI row | PASS, 9 rows (MI-7 has two parts) | Self |
-| Content against M01.03, review of `83d16d1` | Two automated Claude reviewers with separate lenses: compliance with M01.03 and the working rules; factual accuracy against the repository | 24 findings: 10 major, 14 minor, no blocker. All applied in this revision, which was not re-reviewed. The majors covered the revision rule, the operator and budget-holder inputs, the session-capacity claim, the private-evidence format, the missing first step (MI-1), the retained A-package work and the reviewer rationale, now based on the plan's dependencies. | Automated, not the product lead |
-| Confirmation of the 24 fixes | One automated Claude reviewer; verdict per finding, and new blocker or major findings only | Recorded in the PR #36 description | Automated, not the product lead |
+| Content against M01.03, review of `83d16d1` | Two automated Claude reviewers with separate lenses: compliance with M01.03 and the working rules; factual accuracy against the repository | 24 findings: 10 major, 14 minor, no blocker. Applied in `8c3eecb`. The majors covered the revision rule, the operator and budget-holder inputs, the session-capacity claim, the private-evidence format, the missing first step (MI-1), the retained A-package work and the reviewer rationale, now based on the plan's dependencies. | Automated, not the product lead |
+| Confirmation of the 24 fixes in `8c3eecb` | One automated Claude reviewer; verdict per finding, and new blocker or major findings only | 22 resolved, 2 partial. New: 5 major, no blocker. A single buyer's finding could rewrite the decision; owner decisions could not confirm an input; Proceed waited for the rig and skipped the milestone review; three reviewer relations overstated the plan; the fee basis had no supplier. All applied in this revision, which was not re-reviewed. | Automated, not the product lead |
 | Product-lead and product-owner review | Not yet requested | NOT RUN | Product lead, product owner |
 
 **Missing evidence:** MI-1 to MI-8 in the decision record. To rerun, company management names the
-product owner (MI-1). The product owner then supplies the other inputs and runs discovery round 1.
-Section 1 of the record says what each arrival changes.
+product owner (MI-1). The product owner then confirms the other inputs, supplied as section 3 of the
+record lists, runs discovery round 1 and sets the fee basis privately. Section 1 of the record says
+what each arrival changes.
 
 ## Next step
 

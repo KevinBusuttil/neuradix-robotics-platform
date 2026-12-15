@@ -11,8 +11,12 @@ this record. Neither the product lead nor the product owner has reviewed it.
 decision requires? There are three possible outcomes:
 
 - **Pending:** some inputs are not yet confirmed.
-- **Proceed:** all inputs are confirmed. M01 closes, and the review offer can be made.
-- **Stop or change segment:** an uneconomic finding is recorded with evidence.
+- **Proceed:** all inputs are confirmed. M01 can then close at the product lead's milestone review.
+- **Stop or change segment:** every candidate in a discovery round hits an uneconomic finding
+  (section 9), or the product owner decides to stop or change segment, with a dated reference.
+
+The review offer does not wait for M01 to close. It follows section 9 and needs neither the trials
+operator (MI-7b) nor the rig (MI-8). Making an offer still needs the product owner's authority.
 
 **Outcome on 15 December 2026: pending.** No attributable evidence exists for customer interest, a
 baseline or equipment access. The offer therefore stays provisional and M01 stays open. This record
@@ -21,12 +25,13 @@ gives no authority to contact customers, quote, buy equipment or start trials.
 **Rule for later runs.** A run that brings no new evidence or owner decision cites this record and
 changes nothing. For each batch of new input:
 
-- **Evidence:** add its rows to section 4 and update the status column of section 3.
+- **Evidence:** add its rows to section 4 and update the status column of section 3. One
+  candidate's uneconomic finding is recorded this way. It ends the offer for that candidate only.
 - **Owner decisions:** record each one with a dated reference. Named role holders go in section 5,
-  acceptance of the proposal in section 7, and answered decisions in section 8.
+  acceptance of the proposal in section 7, and answered decisions in section 8. Where a decision
+  confirms an input, also update the status column of section 3.
 
-Revise this section only when every input in section 3 is confirmed, or when an uneconomic finding
-is recorded with evidence.
+Revise this section only for the Proceed or Stop outcome.
 
 ## 2. Reconciliation with what actually exists
 
@@ -52,7 +57,9 @@ needs a selection, parts, a custodian, an operator and a safety approver.
 
 MI-1 comes first. Company management names the accountable product owner, who then confirms
 MI-2 to MI-8, each with private evidence behind it. Git records only the evidence reference, never
-the evidence itself. An input is confirmed only by evidence that section 4 allows to confirm it.
+the evidence itself. An input is confirmed only by evidence that section 4 allows to confirm it, or
+by a dated owner decision recorded as an `EV-nnn` reference: naming the role holder for MI-1 and
+MI-7b, and the application selection in MI-8.
 
 | ID | Input | Evidence that counts | Supplied by | Status |
 |---|---|---|---|---|
@@ -87,10 +94,13 @@ No private evidence has been received. When it arrives, add one row for each ite
 - **Attributable to:** the role of the source who produced or supplied it, such as the candidate's
   service engineer or the interviewer.
 - **Date:** when it was received.
-- **Limits:** its class (*measured*, *estimated* or *assumed*) and any consent limit.
+- **Limits:** for a figure, its class (*measured*, *estimated* or *assumed*); for a role, whether it
+  is *confirmed* or *assumed*; and any consent limit.
 
-Add nothing else. A *measured* item, or an *estimated* item attributed to a named source, can
-confirm an MI row. An *assumed* item cannot.
+Add nothing else. For the figures behind MI-4 and MI-5, a *measured* item, or an *estimated* item
+attributed to a named source, can confirm the input. An *assumed* item cannot. An `INT-nnn` record
+confirms MI-2, MI-6 or MI-7a when the interview record marks the role as confirmed, and MI-3 when it
+records a commitment signal. An owner decision confirms MI-1, MI-7b and the selection in MI-8.
 
 ## 5. Actual capacity
 
@@ -142,14 +152,14 @@ WP-B07, reviews A05 and A08 because B07 depends on both.
 
 | Package | Owner role | M02 steps | Independent reviewer | Relation | Review focus | Kept open after the review, with its owner until accepted |
 |---|---|---|---|---|---|---|
-| A01 Baseline and evidence | Platform lead | M02.01, M02.02 | Runtime/SDK | Consumer: every package depends on A01. Supplier: the Python and SDK checks are among those A01 must report. | Every active claim maps to a commit, example and test. Rust, Python, C++, AVR, MCU cross-build and independent recording checks cannot pass silently when a tool is missing. | Nothing beyond M02.01 and M02.02 |
-| A02 Semantic and wire identities | Contracts/runtime | M02.03 | Embedded | Consumer: A03 and B06 depend on A02 | Equal-width reordering, a forged digest and table pair, the wrong codec, a compact-ID collision, a foreign route and the legacy fixture. RFC-0024 is adopted through design review, not by its author. | RFC-0024, if M02.03 does not adopt it (platform lead, through design review). Link sessions, manifest exchange and board-reported identity, with B06 (Contracts/runtime). |
+| A01 Baseline and evidence | Platform lead | M02.01, M02.02 | Runtime/SDK | Consumer: every other A package depends on A01, including A05, which Runtime/SDK owns | Every active claim maps to a commit, example and test. Rust, Python, C++, AVR, MCU cross-build and independent recording checks cannot pass silently when a tool is missing. | Nothing beyond M02.01 and M02.02 |
+| A02 Semantic and wire identities | Contracts/runtime | M02.03 | Embedded | Consumer: A03, which Embedded owns, and B06 depend on A02 | Equal-width reordering, a forged digest and table pair, the wrong codec, a compact-ID collision, a foreign route and the legacy fixture. RFC-0024 is adopted through design review, not by its author. | RFC-0024, if M02.03 does not adopt it (platform lead, through design review). Link sessions, manifest exchange and board-reported identity, with B06 (Contracts/runtime). |
 | A03 Target-aware numeric projections | Embedded | M02.04 | Contracts/runtime | Supplier: A03 depends on A02 | Vectors are independent of the codec under test. binary64 is refused for the intended cause. Static size, measured stack and physical results are kept apart. | Physical vectors on the Uno (B05) and the selected native MCU (B04), with measured stack and timing (Embedded) |
 | A04 Trusted command evaluation | Safety/runtime | M02.05 | Embedded | Consumer: B04 and B05 depend on A04 | Reserved grants from the first live grant; a later downgrade; stale or reused generations; failed persistence; restart; rollover; non-finite commands; the offline compatibility path and its migration; no unauthorised driver call | Board generation store and board integration, with B04 and B05; timing and resource evidence; the physical safe response, with B03 to B06 and C05, approved by the safety approver (Safety/runtime) |
 | A05 Bounded extension processes | Runtime/SDK | M02.07 | Runtime | Consumer: B07 depends on A05 | Supervision stays off the local control path. The process-tree budget and its unavailable mode. Total wait including cleanup. | GPU limits, escaped-session containment, other operating systems, and deployment supervision with B07 (Runtime/SDK) |
 | A06 MCAP and bounded recording | Data/recording | M02.08, M02.09 | Runtime/test | Consumer: A07's replay verifies recordings (M02.10) | All six native entry points are bounded. An independent reader agrees. Memory stays within budget for success and refusal. No message is lost silently. | Broader interchange and scale qualification under ACC-08, with C06; customer scale once observed (Data/recording) |
 | A07 Program replay | Runtime/test | M02.10 | Data/recording | Supplier: record-integrity verification, which A07 keeps distinct from execution | Verification is distinct from execution. Executions are counted. A missing executable never passes. | Closed-loop and incident comparison under ACC-07, with C06 (Runtime/test) |
-| A08 Resolved graphs and feedback | Contracts/runtime | M02.06 | Runtime | Consumer: B01 and B07 depend on A08 | A label or role confers no access. Simulated and replayed inputs cannot reach physical dispatch. A changed configuration, a substituted destination, the wrong mode and a revoked grant are refused. Delayed-edge validation is kept and instantaneous cycles are rejected. | Scheduler enforcement with B07; graph-to-binding through trusted setup, with B02 and B07; board driver qualification, with B04 and B05 (Contracts/runtime) |
+| A08 Resolved graphs and feedback | Contracts/runtime | M02.06 | Runtime | Consumer: B07, which Runtime owns, and B01 depend on A08 | A label or role confers no access. Simulated and replayed inputs cannot reach physical dispatch. A changed configuration, a substituted destination, the wrong mode and a revoked grant are refused. Delayed-edge validation is kept and instantaneous cycles are rejected. | Scheduler enforcement with B07; graph-to-binding through trusted setup, with B02 and B07; board driver qualification, with B04 and B05 (Contracts/runtime) |
 
 Rules for the reviews:
 
@@ -175,7 +185,8 @@ Rules for the reviews:
   the specification, starting with the application selection (decision 1).
 - The target segment: machine builder, integrator or end user (see
   [uneconomic finding 4](M01-Baseline-Measurement-Sheet.md#findings-that-make-the-work-uneconomic)).
-- The company's fee basis, kept private. The payback horizon is the buyer's input, under MI-5.
+- The company's fee basis, set privately by the product owner. The Continue criterion in section 9
+  needs it. The payback horizon is the buyer's input, under MI-5.
 - Whether to buy rig parts before any customer evidence exists. This is a spending decision.
 
 ## 9. Next experiment
@@ -183,7 +194,8 @@ Rules for the reviews:
 **Discovery round 1.** The product owner runs it, because this record gives no authority to contact
 customers.
 
-- **Prerequisites:** MI-1, and the company's private fee basis, which test 1 needs.
+- **Prerequisite:** MI-1. The Continue criterion also needs the company's fee basis, which the
+  product owner sets privately (section 8).
 - **Hypothesis:** at least one machine builder or integrator has a recurring late-part fault class,
   and the cost of diagnosing it passes purchase test 1.
 - **Method:** screen candidates against the guide's three criteria. Interview each one that passes.
