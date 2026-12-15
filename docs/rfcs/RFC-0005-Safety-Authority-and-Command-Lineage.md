@@ -6,11 +6,13 @@
 
 > Increments 4–5 implement the **authority + constraint gate** with auditable
 > [`SafetyDecision`] evidence, plus a **recorded command-lineage** and the
-> `neuradix explain command` view (§25.3–§25.4). Still **future**: FDIR state
-> machines (§16.8), independent safety-island deployment (§16.7), command
-> arbitration beyond priority (§16.2 voting/pre-emption), and correlating lineage
-> across *multiple* recorded channels (currently one self-describing lineage
-> record per command).
+> `neuradix explain command` view (§25.3–§25.4). Foundation increment 6 added a
+> single-component FDIR fault-mode state machine (§16.8) in
+> `neuradix_safety::fdir`; see [RFC-0017](RFC-0017-FDIR-and-Fault-Modes.md).
+> Still **future**: multi-component FDIR supervision, independent safety-island
+> deployment (§16.7), command arbitration beyond priority (§16.2
+> voting/pre-emption), and correlating lineage across *multiple* recorded
+> channels (currently one self-describing lineage record per command).
 
 ## Problem
 
@@ -100,9 +102,12 @@ topology enabled by clean interfaces.
 
 ## Public interfaces affected (future)
 
-A `neuradix-safety` crate depending on `runtime`, `contracts`, `time` and
-`frames`; the command primitive in the data plane; and an `explain` query in the
-CLI/Studio.
+The `neuradix-safety` crate exists. It depends on `neuradix-time`,
+`neuradix-runtime` and `neuradix-command-core`, as the `neuradix-testkit`
+architecture test enforces; it does not depend on `neuradix-contracts`, and the
+workspace has no `frames` crate. The CLI has `neuradix explain command`. Still
+future: the command primitive in the data plane and an `explain` query in
+Studio.
 
 ## Alternatives considered
 
@@ -149,8 +154,9 @@ Configuration/state bounds, scheduling, restart generation ownership, source-mod
 trust assumptions, API migration and evidence are normative in
 [A08 permission evidence](../implementation/WP-A08-Actuator-Permission-Binding.md).
 This host boundary neither isolates native code nor authenticates sources. Existing
-raw drivers must migrate explicitly. Embedded driver binding, actual hardware/OS
-permission enforcement and independent protections remain required acceptance.
+raw drivers must migrate explicitly. Embedded driver binding followed in PR #22
+(next section). Actual hardware/OS permission enforcement and independent
+protections remain required acceptance.
 
 ## A08 embedded actuator boundary
 

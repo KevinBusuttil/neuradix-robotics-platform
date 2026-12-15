@@ -9,7 +9,9 @@ branch evidence below is retained; A05 begins from that updated main.
 This increment implements the remaining software slew portion of WP-A04,
 **Trusted command evaluation and finite limits**. WP-A04 remains **partial**,
 ACC-05 remains incomplete and **Gate A remains open**: measured rig response,
-board scheduling, durable startup and physical reset/timing evidence are missing.
+board scheduling, a board generation store and physical reset/timing evidence are
+missing. Host durable reservation was integrated later, in
+[WP-A04.4](WP-A04.4-Generation-Reservation.md) (PR #24, `afe056d`).
 Local control and safing remain independent of AI, cloud, UI and transport services.
 
 ## Reviewed baseline and prerequisite corrections

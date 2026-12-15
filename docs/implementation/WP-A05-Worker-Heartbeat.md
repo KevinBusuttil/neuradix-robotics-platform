@@ -244,8 +244,12 @@ failure. The SDK suite independently checks compact pongs and handler isolation.
 
 ## Remaining acceptance
 
-Resource-limit policy/enforcement and deployment/platform qualification remain
-WP-A05/B07 work. ACC-09 requires explicit resource outcomes and complete claimed
-platform evidence; heartbeat and I/O results alone do not close it. A04 physical
-rig response, board timing/restart behavior, durable startup and stack/resource
-measurements remain separate. WP-A05 and WP-A04 stay partial; Gate A stays open.
+When this increment merged, resource-limit policy and enforcement were still open.
+[Per-process Linux CPU-time and address-space limits](WP-A05-Worker-Resource-Limits.md)
+followed in PR #13 (`741b5bc`). Aggregate process-tree resources, GPU limits and
+deployment/platform qualification remain WP-A05/B07 work. ACC-09 requires explicit
+resource outcomes and complete claimed platform evidence; heartbeat and I/O
+results alone do not close it. A04 physical rig response, board timing/restart
+behavior, a board generation store (host durable reservation is integrated in
+[WP-A04.4](WP-A04.4-Generation-Reservation.md)) and stack/resource measurements
+remain separate. WP-A05 and WP-A04 stay partial; Gate A stays open.

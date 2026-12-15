@@ -76,9 +76,13 @@ depends only on `neuradix-record` and `neuradix-time`.
 
 ## Alternatives considered
 
-- **Decode payloads natively in Studio.** Rejected: there is no canonical wire
-  encoding yet (RFC-0002 leaves it open), so a built-in decoder would either
-  guess or hard-code the example's layout. The `ScalarDecoder` seam defers the
+- **Decode payloads natively in Studio.** Rejected: when this increment was
+  written there was no canonical wire encoding (RFC-0002 left it open), so a
+  built-in decoder would either guess or hard-code the example's layout. The
+  embedded scalar codec `neuradix.scalar-le.v2` now exists for contracts of
+  fixed-size scalar fields (see the
+  [Gate A note](../implementation/Gate-A-Embedded-Wire-and-ABI.md)), but there
+  is still no general payload encoding. The `ScalarDecoder` seam defers the
   choice to the caller and keeps the crate neutral.
 - **Collapse all channels into one global timeline range.** Rejected: it violates
   the platform's clock-domain discipline (§14.1). Per-domain spans are correct

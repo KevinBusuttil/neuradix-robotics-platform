@@ -51,7 +51,8 @@ simulation clock.
   simulation driver advance a clock that components hold by shared reference.
 - **Depend on `neuradix-contracts` for the domain enum.** Rejected: `contracts`
   is the dependency root; the two crates keep independent but identical
-  vocabularies, enforced by a `neuradix-testkit` test (see below).
+  vocabularies, enforced by the `neuradix-testkit` test
+  `crates/testkit/tests/clock_domains.rs` (see below).
 
 ## Safety and security implications
 
@@ -63,16 +64,21 @@ documentation so deterministic/safety logic cannot use them by accident.
 ## Compatibility implications
 
 Adding clock domains is additive but must stay in sync with the contracts
-vocabulary; the sync is asserted by a test. `Timestamp`/`Duration` are stable
-value types. A future thread-safe simulation clock will be an additional type,
-not a change to `ManualClock`.
+vocabulary; the sync is asserted by `crates/testkit/tests/clock_domains.rs`.
+`Timestamp`/`Duration` are stable value types. A future thread-safe simulation
+clock will be an additional type, not a change to `ManualClock`.
 
 ## Testing strategy
 
 `crates/time/tests/time.rs`: duration parsing/normalisation, deterministic
 `ManualClock` advance, cross-domain arithmetic errors, in-domain comparison, and
-domain-checked `set`. A cross-crate test asserts `ClockDomain::ALL` equals the
-contracts clock-domain vocabulary (planned in `neuradix-testkit`).
+domain-checked `set`. The cross-crate test `crates/testkit/tests/clock_domains.rs`
+asserts that `ClockDomain::ALL` equals the contracts `ClockDomainRef::ALL`
+vocabulary, that both parsers accept every listed spelling and reject the same
+reserved ones, and, through exhaustive matches, that a new variant in either enum
+fails to compile until the test lists it. The test was added on
+15 December 2026; before then this RFC and the doc comments in both crates
+referred to it, but it did not exist.
 
 ## Unresolved questions
 

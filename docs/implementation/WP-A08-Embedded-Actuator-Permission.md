@@ -245,8 +245,8 @@ and embedded software boundaries. Remaining A08 work:
    behaviour and measured stack — with the rig documenting its actual safe
    response (shared with A04/ACC-05).
 
-Remaining Gate A acceptance recorded in Capability Status (unchanged by this
-increment):
+Remaining Gate A acceptance recorded in Capability Status when PR #22 merged on
+28 September 2026 (unchanged by this increment):
 
 - **A01/ACC-01** — broader evidence inventory and optional-tool audit.
 - **A02/ACC-03** — transport binding, compact-ID collision handling and a
@@ -271,3 +271,15 @@ That increment is now integrated (PR #24) in [WP-A04.4](WP-A04.4-Generation-Rese
 After it, the remaining A08 items are the graph-to-binding path (with B02/B07), a
 qualified board `ReservationStore` (B04/B05), board driver qualification, and a
 follow-up that makes reserved permissions mandatory for `ExecutionMode::Live`.
+
+**Since PR #22.** On 29 September 2026, WP-A02.1 to A02.5 merged the A02 items
+listed above. PRs #26 and #27 added the verified compact-channel manifest with
+collision rejection, and PR #31 the legacy recording migration fixture. PRs #32
+to #34 added `record migrate`, the `channel` tooling and the telemetry-only
+reference gateway; see [WP-A02.1](WP-A02-Compact-Channel-Binding.md),
+[WP-A02.2](WP-A02-Legacy-Recording-Migration.md) and
+[WP-A02.5](WP-A02-Reference-Gateway.md). RFC-0024 and the WP-B06 link sessions
+remain open. For A01, M02.01 added the
+[merged-state inventory](WP-A01-Merged-State-Inventory.md); the optional-tool
+audit remains. The A08 items are unchanged since PR #24.
+[Capability Status](../Neuradix_Capability_Status.md) holds the current list.

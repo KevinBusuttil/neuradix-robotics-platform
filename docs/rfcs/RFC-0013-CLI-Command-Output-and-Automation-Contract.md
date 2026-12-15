@@ -15,9 +15,17 @@ logic must be separable from parsing and rendering.
 Implemented in this increment: `version`, `doctor`, and `contract`
 `validate`/`inspect`/`hash`/`generate`; the `--output table|json|yaml` selector;
 the versioned result envelope; and the full documented exit-code set (values not
-yet produced are still represented). The remainder of the command tree in the CLI
-spec (`run`, `graph`, `record`, `replay`, `explain`, `sim`, `embedded`, …) is
-reserved for later increments.
+yet produced are still represented). When this increment was written, the rest
+of the command tree in the CLI spec (`run`, `graph`, `record`, `replay`,
+`explain`, `sim`, `embedded`, …) was reserved for later increments.
+
+Later increments implemented part of that tree: `graph validate`, `record
+inspect`, `export` and `migrate`, `replay run` (record integrity only, not
+program re-execution), `explain command`, `studio timeline` and `series`, and
+`channel manifest`, `verify` and `table`. `run`, `sim`, `embedded` and the rest
+of the tree remain reserved. The
+[CLI Command Specification v0.2](../Neuradix_CLI_Command_Specification_v0.2.md)
+identifies the implemented subset.
 
 ## Proposed decision
 

@@ -243,12 +243,15 @@ Physical hardware/rig timing and safe-response checks are unavailable and unclai
 ## Remaining acceptance
 
 This increment covers uncompressed output and a declared independent-reader/memory
-workload only. WP-A06/ACC-08 remain partial pending integration and broader
-interchange/scale qualification. Compressed writing, seeking/index features,
+workload only. WP-A06/ACC-08 remain partial pending broader interchange/scale
+qualification. Integration is no longer pending: PR #15 merged this increment as
+`3e47e7f`, as the status line records. Compressed writing, seeking/index features,
 attachments, live recording, ROS payload adapters and arbitrary replay execution
 remain deferred. Container exchange is not decoded ROS/viewer interoperability.
-WP-A07 still needs a reusable runner that actually executes the selected program;
-CLI replay currently verifies recorded-data integrity.
+At this increment WP-A07 still needed a reusable runner that executes the
+selected program. PR #16 (`88c8eb1`) added the bounded
+[single-processor program replay runner](WP-A07-Program-Replay-Runner.md). CLI
+`replay run` still verifies recorded-data integrity only.
 
 WP-A05/ACC-09 stay partial for broader resource/platform requirements; WP-A04 stays
 partial, ACC-05 incomplete and Gate A open. Conventional local control remains

@@ -101,8 +101,11 @@ unreadable file exits 1.
 `ExecutionClass`/`Runtime`/`Role`, `RawDeployment`, `from_yaml`/`load_file`/
 `validate`, `validate_with_registry`, `ContractRegistry`/`ContractEntry`/
 `Resolution`/`RegistryError`, `GraphReport`/`GraphIssue`/`ResolvedContract`/
-`Severity`, `deployment_identity`, `GraphError`. CLI: the `graph validate`
-subcommand and its `--contracts <dir>` flag. `neuradix-cli` depends on
+`Severity`, `GraphError`. Identities are read through `GraphReport::identity()`
+and `resolved_identity()`; PR #17 (A08) removed the earlier unchecked
+`deployment_identity` helper (see the A08 amendment below). A08 also added
+`ComponentConfiguration` (PR #17) and `ConnectionDelay` (PR #18). CLI: the
+`graph validate` subcommand and its `--contracts <dir>` flag. `neuradix-cli` depends on
 `neuradix-graph`; the graph crate depends only on `neuradix-contracts` (a leaf),
 so the layering stays acyclic.
 
