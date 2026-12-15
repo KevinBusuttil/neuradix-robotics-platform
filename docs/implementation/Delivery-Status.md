@@ -255,12 +255,15 @@ Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd` (PR #37), rest
   run and evidence class. It also holds the merged-PR ledger, the six development increments, the
   workspace counts, and the pending items that no row establishes.
 - `tools/ci/check_claim_inventory.py` and the CI job *Merged-state claim inventory*. The job checks
-  every row against the repository with the full history. A self-test requires 29 mutations to be
-  rejected, each for its own reason.
-- `crates/testkit/tests/architecture.rs`: the dependency-boundary test did not register
-  `neuradix-gateway`, so the existing check no longer fully applied. It now registers the gateway,
-  fails on an unregistered crate under `crates/`, and reads target-specific and dotted dependency
-  tables, with a parser test.
+  every row against the repository with the full history, including that each row names the source
+  files whose unit tests or `compile_fail` doctests have no target name. A self-test requires 30
+  mutations to be rejected, each for its own reason.
+- `crates/testkit/tests/architecture.rs`: the dependency-boundary test walked a hand-written list
+  that omitted `neuradix-gateway`, so the existing check no longer fully applied. Its layering check
+  now starts from a scan of every package under `crates/`. A package with no rule fails, and so does
+  a rule that names a package that does not exist. It also reads target-specific and dotted
+  dependency tables, with parser tests. The inventory row `BASE.TESTKIT` describes the test as it
+  is at `41bc653`.
 - Reconciled current claims in `README.md`, `docs/README.md`, Capability Status, Plan v0.4, the
   embedded plan, the CLI specification and the four WP-A02 and Gate A notes. The nine documents
   listed under M01.02 no longer call WP-A02.5 proposed. Dated history was kept and, where needed,
@@ -274,7 +277,7 @@ Runtime behaviour is unchanged: the only Rust change is to a test.
 and test result). No other traced check is affected.
 
 **Verification.** Checks ran on the working tree based on `41bc653`, on Linux with Rust 1.94.1
-and Python 3.13, and were run again after the review fixes.
+and Python 3.13, and were run again after each round of review fixes.
 
 | Check | Command or method | Expected | Result | Reviewer |
 |---|---|---|---|---|
@@ -282,17 +285,18 @@ and Python 3.13, and were run again after the review fixes.
 | Workspace manifest | `cargo metadata --locked --no-deps --format-version 1` | 17 crates, 4 runnable examples, 1 harness, as at `af4e59f` | PASS, exit 0; 22 packages, 17, 4 and 1; members unchanged since `af4e59f` | Self |
 | Gateway example | `cargo run --locked -p neuradix-gateway --example reference_gateway` | Exit 0; telemetry only, simulated producer | PASS, exit 0; banner `host simulation: no board, no link session`; 5 delivered, 8 rejected; `result: all outcomes as expected` | Self |
 | Gateway refusal and tests | The same example with `foreign-manifest.json`; `cargo test --locked -p neuradix-gateway` | Exit 2; tests pass | PASS, exit 2; 24 passed | Self |
-| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | PASS, every mutation rejected for its reason | PASS: 33 rows, 138 paths, 27 examples, 88 tests, 33 merge commits; 29 of 29 mutations rejected, including a merge into another branch, an indented row and an empty Tests cell | Self |
+| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | PASS, every mutation rejected for its reason | PASS: 33 rows, 139 paths, 27 examples, 88 tests, 33 merge commits, 44 unnamed-evidence sources; 30 of 30 mutations rejected, including a merge into another branch, an indented row, an empty Tests cell and a row that omits a source of unnamed evidence | Self |
 | Inventory check, shallow clone | The same check in a `--depth 1` clone | FAIL, not skip | FAIL as expected: each commit reported as not in this clone | Self |
-| Cited CI runs | Actions API for every run that the inventory and the changed lines cite | Each exists, passed, and ran on the revision the text names | PASS, 29 runs: 25 push runs on `main` for their merge commits and 4 runs on reviewed heads, which the text names as such | Self |
+| Cited CI runs | Actions API for every run that the inventory and the changed lines cite | Each exists, ran on the revision the text names, and passed unless the text names it as failed | PASS, 33 runs: 25 passing push runs on `main` for their merge commits; 5 passing runs on reviewed heads, which the text names as such; and the 3 failed `main` push runs 36524973547, 49403994274 and 49405377585, which the inventory names as failures | Self |
 | PR ledger | GitHub API for PRs #1 to #36, with `git log --first-parent` | Every merge commit matches | PASS; PR #6 merged into the development branch and reached `main` through PR #7 | Self |
 | Whitespace | `git diff --check` | No output | PASS | Self |
 | Links and anchors | Scripted check of relative targets and heading anchors in every tracked Markdown file | No new broken link | PASS for every touched file. 32 broken links already exist in the superseded Plan v0.1 and Specification v0.4 and v0.5 (missing figures); the count is the same before and after. | Self |
 | Privacy | Search of the diff for currency symbols, emails, names and URLs other than this repository's | None | PASS | Self |
-| Dependency-boundary test | `cargo test --locked -p neuradix-testkit --test architecture`, then with `neuradix-gateway` removed from the allow-list | 3 pass; the removal fails | PASS: 3 passed; with the entry removed, `every_workspace_crate_is_registered` fails naming `neuradix-gateway` | Self |
+| Dependency-boundary test | `cargo test --locked -p neuradix-testkit --test architecture`, then seven mutations in an exported copy of the tree | 5 pass; each mutation fails | PASS: 5 passed. Each mutation failed for its reason: a forbidden gateway dependency, in `[dependencies]` and in a target-specific table; the gateway's rule removed; a new crate under `crates/` with no rule; a rule for a missing package; a rule allowing a missing package; a duplicate rule | Self |
 | Rust formatting and Clippy | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS, both exit 0 | Self |
 | Workspace tests and docs | Run by the pull request's CI | Pass | See PR #37 CI | CI |
-| Content review of `be27b28` | Automated Claude reviewers with four lenses (base rows, A rows, reconciled text, checker and CI), each followed by an adversarial verifier | No blocker | 44 findings: 14 major, 30 minor, no blocker; none refuted, 10 corrected by the verifiers. All applied in this revision except the toolchain-install step, which is a follow-up below. The majors: the generated C++/Rust exchange was wrongly classed independently interoperable; the architecture test missed the gateway; record commands were said to verify integrity; `doctor` and `contract inspect` have no test; the class qualifiers were undefined; evidence outside named targets was unrecorded; and the checker skipped indented rows, empty cells, side-branch merges and unclassified packages. The decision-record edit broke its rule for later runs and was reverted. | Automated, not the Platform lead |
+| Content review of `be27b28` | Automated Claude reviewers with four lenses (base rows, A rows, reconciled text, checker and CI), each followed by an adversarial verifier | No blocker | 44 findings: 14 major, 30 minor, no blocker; none refuted, 10 corrected by the verifiers. All except the toolchain-install step, a follow-up below, were applied in the next revision; the confirmation row records two that were applied only in part. Among the majors: the generated C++/Rust exchange was wrongly classed independently interoperable; the architecture test missed the gateway; record commands were said to verify integrity; `doctor` and `contract inspect` have no test; transport-api was said to have only doctests; the ignored AVR tests were said to run in `build-test`; the class qualifiers were undefined; evidence outside named targets was unrecorded; and the checker skipped indented rows, empty cells, side-branch merges and unclassified packages. The decision-record edit broke its rule for later runs and was reverted. | Automated, not the Platform lead |
+| Confirmation of the review fixes | Two automated Claude verifiers re-checked each of the 44 findings against the fixed revision and looked for new blocker or major defects | Every finding resolved; no new blocker or major | Not met at first: 40 resolved, 3 partial and 1 deferred as planned (the toolchain-install step). The partial ones were the `BASE.TESTKIT` wording, the MCAP qualifiers on `BASE.REC`, and the statement about unnamed evidence. 5 new major findings, 4 distinct, no blocker: the layering test still walked a hand-written list, so a crate left out of it escaped; row `BASE.TESTKIT` claimed the unmerged test change; the method's statement about unnamed evidence was still false for most rows; and this table's cited-run count and "all applied" were stale. All are applied in this revision, and the check now enforces the unnamed-evidence statement. | Automated, not the Platform lead |
 | Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
 
 **Missing evidence:** an independent Platform-lead review of the inventory rows and the

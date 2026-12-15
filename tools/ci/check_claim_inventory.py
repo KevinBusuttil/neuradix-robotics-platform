@@ -17,7 +17,10 @@ name:
   the row names, and every other pull request the row names must have merged
   in that commit's history. Every pull-request link must point at its number;
 - at least one tracked Markdown evidence document, with any anchor present,
-  and at least one link to a GitHub Actions run; and
+  and at least one link to a GitHub Actions run;
+- under "Not established", every library or binary source file under its
+  paths that holds in-crate unit tests (`#[test]`) or `compile_fail`
+  doctests, because those are not separately named targets; and
 - a class: Implemented, optionally qualified as compiler-checked or
   independently interoperable, Hardware-demonstrated or Supported. The base
   states must still be defined in the register's evidence vocabulary.
@@ -68,6 +71,11 @@ TICK = re.compile(r"`([^`]+)`")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 RUN_LINK = re.compile(r"\(" + re.escape(REPO_URL) + r"/actions/runs/\d+\)")
 DELIMITER = re.compile(r"\|(\s*:?-{3,}:?\s*\|)+")
+# Evidence that cargo runs but that has no target name of its own. Sources under
+# a package's tests/, examples/ or benches/ directory are named targets.
+UNIT_TEST = re.compile(r"^\s*#\[(?:[\w:]+::)?test\]", re.MULTILINE)
+COMPILE_FAIL = re.compile(r"^\s*//[/!]\s*```[\w,]*\bcompile_fail\b", re.MULTILINE)
+TARGET_DIR = re.compile(r"/(tests|examples|benches)/")
 
 
 def run(args, root):
@@ -131,6 +139,15 @@ def repository(root):
         found = MERGE.match(subject)
         if found:
             merges.setdefault(found.group(1), []).append(sha)
+    unnamed = {}
+    for path in sorted(tracked):
+        if not path.endswith(".rs") or TARGET_DIR.search(path):
+            continue
+        source = open(os.path.join(root, path), encoding="utf-8").read()
+        kinds = [kind for kind, found in (("unit tests", UNIT_TEST), ("`compile_fail` doctests", COMPILE_FAIL))
+                 if found.search(source)]
+        if kinds:
+            unnamed[path] = kinds
     register = open(os.path.join(root, REGISTER), encoding="utf-8").read()
     section = register.split("## Evidence vocabulary and limits", 1)[-1].split("\n## ", 1)[0]
     vocabulary = set(re.findall(r"\*\*([^*]+)\*\*", section))
@@ -142,6 +159,7 @@ def repository(root):
         "counts": (len(meta["packages"]), crates, examples, harness),
         "tracked": tracked,
         "tracked_dirs": tracked_dirs,
+        "unnamed": unnamed,
         "mainline": mainline,
         "merges": merges,
         "vocabulary": vocabulary,
@@ -221,6 +239,13 @@ def check_path(rid, path, repo, problems):
         problems.append(f"{rid}: path {path} does not exist in the tracked tree")
 
 
+def unnamed_sources(paths, repo):
+    """Sources under the given paths whose unit tests or compile_fail doctests have no target name."""
+    roots = [os.path.normpath(path) for path in paths]
+    return [source for source in repo["unnamed"]
+            if any(source == r or source.startswith(r + "/") for r in roots)]
+
+
 def check_evidence(rid, row, base, repo, problems):
     root = repo["root"]
     documents = [link for link in LINK.findall(row["Evidence"]) if not re.match(r"^[a-z]+://", link)]
@@ -252,7 +277,7 @@ def check(text, base, repo):
     missing = [s for s in BASE_STATES if s not in repo["vocabulary"]]
     if missing:
         problems.append(f"the register's evidence vocabulary no longer defines {missing}")
-    seen = {"rows": 0, "paths": 0, "examples": 0, "tests": 0, "commits": 0, "documents": 0}
+    seen = {"rows": 0, "paths": 0, "examples": 0, "tests": 0, "commits": 0, "documents": 0, "unnamed": 0}
     ids = set()
     for row in table:
         rid = row["ID"].strip("`*")
@@ -268,6 +293,11 @@ def check(text, base, repo):
         for path in paths:
             seen["paths"] += 1
             check_path(rid, path, repo, problems)
+        for source in unnamed_sources(paths, repo):
+            seen["unnamed"] += 1
+            if f"`{source}`" not in row["Not established"]:
+                kinds = " and ".join(repo["unnamed"][source])
+                problems.append(f"{rid}: Not established does not name {source}, whose {kinds} are not a named target")
         examples = TICK.findall(row["Examples"])
         if not examples and row["Examples"] != "none":
             problems.append(f"{rid}: Examples must name targets or say none")
@@ -320,6 +350,9 @@ def self_test(text, base, repo):
     example1 = next(e for e in TICK.findall(with_example["Examples"]) if ":" in e)
     with_package = next(r for r in table if any(":" not in e for e in TICK.findall(r["Examples"])))
     package1 = next(e for e in TICK.findall(with_package["Examples"]) if ":" not in e)
+    with_unnamed, source1 = next(
+        (r, s) for r in table for s in unnamed_sources(TICK.findall(r["Paths"]), repo)
+        if f"`{s}`" in r["Not established"])
     stated = COUNTS.search(text).group(0)
     rows_marker = ROW_COUNT.search(text).group(0)
     start, stop = text.index(BEGIN) + len(BEGIN), text.index(END)
@@ -390,6 +423,10 @@ def self_test(text, base, repo):
                           "class 'Hardware-ready' is not an inventory class"),
         "duplicate ID": (in_row(table[1], f"| {table[1]['ID']} |", f"| {first['ID']} |"),
                          f"{rid0}: duplicate ID"),
+        "unnamed evidence not named": (
+            in_row(with_unnamed, f"| {with_unnamed['Not established']} |",
+                   f"| {with_unnamed['Not established'].replace(f'`{source1}`', source1)} |"),
+            f"Not established does not name {source1}"),
         "extra cell": (in_row(first, f"| {first['Not established']} |", f"| {first['Not established']} | x |"),
                        "row has 11 cells"),
         "indented row": (whole_row(first, " " + lines[row_line(first)]),
@@ -446,7 +483,8 @@ def main():
         packages, crates, runnable, harness = repo["counts"]
         print(
             f"PASS {seen['rows']} rows: {seen['paths']} paths, {seen['examples']} examples, "
-            f"{seen['tests']} tests, {seen['commits']} merge commits, {seen['documents']} evidence links; "
+            f"{seen['tests']} tests, {seen['commits']} merge commits, {seen['documents']} evidence links, "
+            f"{seen['unnamed']} unnamed-evidence sources; "
             f"workspace {packages} packages: {crates} crates, {runnable} runnable examples, "
             f"{harness} cross-build harness"
         )
