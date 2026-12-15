@@ -18,9 +18,12 @@ name:
   in that commit's history. Every pull-request link must point at its number;
 - at least one tracked Markdown evidence document, with any anchor present,
   and at least one link to a GitHub Actions run;
-- under "Not established", every library or binary source file under its
-  paths that holds in-crate unit tests (`#[test]`) or `compile_fail`
-  doctests, because those are not separately named targets; and
+- under "Not established", every Rust source file under its paths that holds
+  in-crate unit tests (a `#[test]`, `#[rstest]` or `#[test_case]` attribute,
+  plain or path-qualified) or a `compile_fail` doctest fence in a `///` or
+  `//!` comment, because those are not separately named targets. Files in a
+  package's tests/, examples/ and benches/ directories are named targets and
+  are not counted; and
 - a class: Implemented, optionally qualified as compiler-checked or
   independently interoperable, Hardware-demonstrated or Supported. The base
   states must still be defined in the register's evidence vocabulary.
@@ -35,7 +38,8 @@ a second parent, and rows citing them then fail until the pull-request run.
 
 --self-test applies mutations to the inventory text in memory and requires
 each one to be rejected with its own expected problem, so that the check
-cannot pass vacuously.
+cannot pass vacuously. It runs only when the check itself passes; otherwise
+the run fails without it.
 """
 import json
 import os
@@ -73,9 +77,9 @@ RUN_LINK = re.compile(r"\(" + re.escape(REPO_URL) + r"/actions/runs/\d+\)")
 DELIMITER = re.compile(r"\|(\s*:?-{3,}:?\s*\|)+")
 # Evidence that cargo runs but that has no target name of its own. Sources under
 # a package's tests/, examples/ or benches/ directory are named targets.
-UNIT_TEST = re.compile(r"^\s*#\[(?:[\w:]+::)?test\]", re.MULTILINE)
-COMPILE_FAIL = re.compile(r"^\s*//[/!]\s*```[\w,]*\bcompile_fail\b", re.MULTILINE)
-TARGET_DIR = re.compile(r"/(tests|examples|benches)/")
+UNIT_TEST = re.compile(r"^\s*#\[(?:[\w:]+::)?(?:test|rstest|test_case)\b", re.MULTILINE)
+COMPILE_FAIL = re.compile(r"^\s*//[/!]\s*```[\w, ]*\bcompile_fail\b", re.MULTILINE)
+TARGET_DIRS = ("tests", "examples", "benches")
 
 
 def run(args, root):
@@ -108,11 +112,12 @@ def repository(root):
     if out.returncode != 0:
         sys.exit(f"cargo metadata failed:\n{out.stderr}")
     meta = json.loads(out.stdout)
-    targets, runnable, unclassified = {}, set(), []
+    targets, runnable, unclassified, package_dirs = {}, set(), [], []
     crates = examples = harness = 0
     for package in meta["packages"]:
         rel = os.path.relpath(os.path.dirname(package["manifest_path"]), root)
         kinds = {k for t in package["targets"] for k in t["kind"]}
+        package_dirs.append(rel)
         for target in package["targets"]:
             for kind in target["kind"]:
                 targets.setdefault(package["name"], {}).setdefault(kind, set()).add(target["name"])
@@ -140,8 +145,9 @@ def repository(root):
         if found:
             merges.setdefault(found.group(1), []).append(sha)
     unnamed = {}
+    target_dirs = tuple(f"{d}/{t}/" for d in package_dirs for t in TARGET_DIRS)
     for path in sorted(tracked):
-        if not path.endswith(".rs") or TARGET_DIR.search(path):
+        if not path.endswith(".rs") or path.startswith(target_dirs):
             continue
         source = open(os.path.join(root, path), encoding="utf-8").read()
         kinds = [kind for kind, found in (("unit tests", UNIT_TEST), ("`compile_fail` doctests", COMPILE_FAIL))
@@ -489,10 +495,13 @@ def main():
             f"{harness} cross-build harness"
         )
     if len(sys.argv) == 3:
-        failures = self_test(text, base, repo)
-        for failure in failures:
-            print(f"FAIL {failure}")
-        problems = problems + failures
+        if problems:
+            print("FAIL self-test not run: the check above failed")
+        else:
+            failures = self_test(text, base, repo)
+            for failure in failures:
+                print(f"FAIL {failure}")
+            problems = failures
     sys.exit(1 if problems else 0)
 
 
