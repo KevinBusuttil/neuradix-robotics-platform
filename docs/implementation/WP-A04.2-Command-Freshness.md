@@ -10,7 +10,8 @@ per-evaluation MCU slew semantics documented in this historical increment.
 WP-A04 is **partial** and Gate A remains **open**. This increment adds bounded
 command validity to the host and native embedded gates. Local control and fallback
 have no AI, cloud, network service or allocation dependency on the embedded path.
-Host/MCU slew alignment is reserved for A04.3.
+Host/MCU slew alignment was left to [A04.3](WP-A04.3-Slew-Alignment.md), which
+PR #10 merged as `9dafdb7`.
 
 ## Reviewed integration baseline
 
@@ -255,9 +256,13 @@ checks are recorded in PR #9 before merge.
 
 ## Remaining acceptance work
 
-A04.3 must align host/MCU slew in physical units per time and test changing periods.
-Rig-specific safe response, periodic executor/board integration, durable generation
-allocation, stack/timing/resource measurements and physical reset/fault trials
-remain unqualified. Compilation is not physical hardware validation. A04.1 and
+At this increment, A04.3 still had to align host/MCU slew in physical units per
+time and test changing periods; [A04.3](WP-A04.3-Slew-Alignment.md) did both and
+merged in PR #10 (`9dafdb7`). Durable generation allocation followed in
+[A04.4](WP-A04.4-Generation-Reservation.md) (PR #24, `afe056d`) as a portable
+allocator with a Linux host store; a board generation store remains open.
+Rig-specific safe response, periodic executor/board integration,
+stack/timing/resource measurements and physical reset/fault trials remain
+unqualified. Compilation is not physical hardware validation. A04.1 and
 A04.2 do not close WP-A04, ACC-05 or Gate A. No Studio, simulation backend,
 enterprise subsystem or general authentication system is added.

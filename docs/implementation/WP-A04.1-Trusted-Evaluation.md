@@ -110,7 +110,9 @@ Verified implementation commit: [`9b9d2b2`](https://github.com/KevinBusuttil/neu
 [Branch CI run 34278834161](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/34278834161)
 and [PR CI run 34278839451](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/34278839451)
 both passed. [PR #8](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/8)
-tracks integration; subsequent evidence-only edits do not change the tested code.
+merged it on 8 September 2026 as
+[`b4aae739`](https://github.com/KevinBusuttil/neuradix-robotics-platform/commit/b4aae73979c620e3b7c674af1623a2b014eae612);
+evidence-only edits after `9b9d2b2` do not change the tested code.
 
 | Check | Result and evidence |
 |---|---|
@@ -132,9 +134,20 @@ documentation and the separate AVR job remain required evidence in this flow.
 
 ## Remaining A04 work and limits
 
-Source age/future skew, command sequence, lease epoch/reboot, deadlines,
-host/MCU physical-units-per-time slew alignment, changing-period conformance and
-measured rig-specific safe response remain open. No new transport, Studio,
+When A04.1 merged, source age/future skew, command sequence, lease epoch/reboot,
+deadlines, host/MCU physical-units-per-time slew alignment, changing-period
+conformance and measured rig-specific safe response were open. Later increments
+closed the software parts:
+
+- [A04.2](WP-A04.2-Command-Freshness.md) (PR #9, `c127c7d`) added source age and
+  future skew, deadlines, command sequences and lease generations.
+- [A04.3](WP-A04.3-Slew-Alignment.md) (PR #10, `9dafdb7`) aligned host/MCU slew in
+  physical units per second and added changing-period conformance.
+- [A04.4](WP-A04.4-Generation-Reservation.md) (PR #24, `afe056d`) added durable
+  generation reservation with a Linux host store.
+
+Measured rig-specific safe response, a board generation store and physical
+reboot evidence remain open. No new transport, Studio,
 simulation backend, enterprise subsystem or hardware trial is part of A04.1.
 Host tests and AVR compilation are not physical hardware validation, real-time
 qualification or a certification claim. Other Gate A work packages remain open.

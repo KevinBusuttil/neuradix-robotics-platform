@@ -161,6 +161,24 @@ jobs:
           UPDATE_GOLDEN=1 cargo test --locked -p neuradix-embedded-codegen --test golden || true
           git diff -- Cargo.lock crates examples
 
+  # WP-A01: every active claim in the merged-state inventory must still name existing
+  # paths, cargo targets and evidence documents, and a merge commit that is an
+  # ancestor of HEAD. The full history is required; a missing commit fails.
+  claim-inventory:
+    name: Merged-state claim inventory
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Show toolchain (triggers pinned install)
+        run: |
+          rustup show active-toolchain || rustup show
+          cargo --version
+          python3 --version
+      - name: Check the inventory and its rejection self-test
+        run: timeout --signal=TERM --kill-after=5s 120s python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test
+
   # Parallel release fault campaign, off the serial build-test critical path.
   # Target: F6-F8 under 120 s; 420 s is a hard cap that includes compilation.
   reservation-faults:

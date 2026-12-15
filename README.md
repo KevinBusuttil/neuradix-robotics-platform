@@ -28,8 +28,10 @@ The target architecture uses Tiny, MCU, Edge, Workstation and Enterprise executi
 
 Main now includes the six development increments and the first Gate A codec fixes,
 integrated through [PR #6](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/6) and [PR #7](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/7).
-The workspace remains an experimental foundation: **16 library/tool crates and
-four executable examples**, version 0.0.1.
+The workspace remains an experimental foundation: **17 library/tool crates, four
+runnable example packages and one cross-build harness** (`examples/embedded-actuator-target`),
+version 0.0.1. The [merged-state inventory](docs/implementation/WP-A01-Merged-State-Inventory.md) maps each
+active claim on `main` at `41bc653` to its merge commit, paths, example and test.
 
 Implemented foundations include scalar contracts and semantic identity, tagged
 clocks, bounded local streams, lifecycle/lockstep processing, graph validation,
@@ -42,7 +44,8 @@ Embedded Rust/C++ generation uses canonical field order, the versioned
 require the producer's bound wire identity. `--cpp-target avr-uno` rejects
 binary64, and generated C++ checks the actual compiler ABI.
 
-Integrated codec baseline validation passed: **191 workspace tests plus two AVR checks**, formatting,
+At code commit `b05baed` ([CI run 34247995985](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/34247995985), 8 September 2026),
+integrated codec baseline validation passed: **191 workspace tests plus two AVR checks**, formatting,
 Clippy and the documentation build. The actual ATmega328P compiler built/linked
 supported scalar code and rejected binary64 with the intended diagnostic.
 See [the implementation evidence](docs/implementation/Gate-A-Embedded-Wire-and-ABI.md).
@@ -50,12 +53,12 @@ See [the implementation evidence](docs/implementation/Gate-A-Embedded-Wire-and-A
 Current limits:
 
 - `replay run` verifies recorded-data integrity. The separate `neuradix-runtime::replay` API executes one selected processor over a pinned case and compares exact outputs; arbitrary graph and closed-loop replay remain deferred.
-- Graph validation does not launch a supervisor or prove physical actuator enforcement; deployment identity still omits resolved behavior.
+- Graph validation does not launch a supervisor or prove physical actuator enforcement; deployment identity covers resolved schema, layout and configuration (PR #17) but attests no binaries or runtime behaviour.
 - A04.1/A04.2/A04.3 are integrated through PR #8/#9/#10. A portable generation allocator and Linux host store are integrated (A04.4); a board store, a shared reference clock and periodic evaluation are required; physical safe response and board timing/resource evidence remain open.
 - PRs #11/#12 integrate bounded Linux Python-worker stdio, cleanup and heartbeat recovery. PR #13 integrates [per-process CPU-time and address-space limits](docs/implementation/WP-A05-Worker-Resource-Limits.md) through a required trusted native launcher. Periodic supervision stays outside local control. Aggregate resources, other OS qualification and deployment supervision remain open; process separation is not a security sandbox.
-- MCAP has bounded uncompressed/LZ4 import and bounded uncompressed streaming output with independent Python container checks. Broader interoperability remains unqualified; no ROS payload decoding is claimed. A verified channel manifest and collision-checked compact-channel envelope are integrated (WP-A02.1, PR #26), with a post-merge digest-verification correction integrated (PR #27); an explicit, provenance-checked migration of legacy (c8aa467) scalar recordings is integrated (WP-A02.2, PR #31), with a bounded `neuradix record migrate` command integrated (WP-A02.3, PR #32); `neuradix channel manifest|verify|table` tooling is integrated (WP-A02.4, PR #33); a reference host gateway that verifies the complete compact-channel mapping and routes framed telemetry to generated decoders is proposed (WP-A02.5, `neuradix-gateway`, not merged); serial link sessions remain open (WP-B06). Native recording reads in `record inspect`, `replay run` and `record export` are not size-bounded.
+- MCAP has bounded uncompressed/LZ4 import and bounded uncompressed streaming output with independent Python container checks. Broader interoperability remains unqualified; no ROS payload decoding is claimed. A verified channel manifest and collision-checked compact-channel envelope are integrated (WP-A02.1, PR #26), with a post-merge digest-verification correction integrated (PR #27); an explicit, provenance-checked migration of legacy (c8aa467) scalar recordings is integrated (WP-A02.2, PR #31), with a bounded `neuradix record migrate` command integrated (WP-A02.3, PR #32); `neuradix channel manifest|verify|table` tooling is integrated (WP-A02.4, PR #33); a reference host gateway that verifies the complete compact-channel mapping and routes framed telemetry to generated decoders is integrated (WP-A02.5, `neuradix-gateway`, PR #34): it is telemetry only and runs a simulated producer, with no board or link session; serial link sessions remain open (WP-B06). Native recording reads in `record inspect`, `replay run` and `record export` are not size-bounded.
 - AVR compile/link evidence is not physical board execution. Complete Arduino/MCU firmware, flash/monitor and measured stack/timing remain planned.
-- Graphical Studio, general simulator integration, networking/shared memory, ROS/MAVLink bridges, worker clusters and fleet/AI/XR integrations remain planned.
+- Graphical Studio (C03/C04), the mandatory Gazebo-independent reference simulator (Milestone 5, PR #35; the one-dimensional AUV fixture does not satisfy it), networking/shared memory, ROS/MAVLink bridges, worker clusters and fleet/AI/XR integrations remain planned.
 
 [Capability Status](docs/Neuradix_Capability_Status.md) distinguishes implemented
 codec fixes from the remaining acceptance work. Gate A is still open.
@@ -157,7 +160,7 @@ cargo run -p neuradix-example-auv-depth-sim
 cargo run -p neuradix-example-embedded-propulsion
 ```
 
-It loads the authored contract, derives the stream's capacity and overflow policy
+The minimal depth-stream example loads the authored contract, derives the stream's capacity and overflow policy
 from it, moves a producer and consumer through valid lifecycle states, stamps each
 sample with a domain-tagged timestamp from a deterministic clock, exercises the
 bounded-stream overflow policy, and prints stream statistics before terminating
@@ -186,7 +189,7 @@ crates/
   testkit/          # neuradix-testkit: reusable test utilities
 python/             # neuradix_worker.py: the Python-side worker library
 contracts/standard/ # authored standard contracts (navigation, perception, control, actuation)
-examples/           # minimal-depth-stream, python-worker, auv-depth-sim, embedded-propulsion; reference-auv manifest
+examples/           # minimal-depth-stream, python-worker, auv-depth-sim, embedded-propulsion; embedded-actuator-target cross-build harness; reference-auv and delayed-feedback manifests
 docs/rfcs/          # architecture RFCs
 docs/decisions/     # architecture decision records (ADRs)
 ```

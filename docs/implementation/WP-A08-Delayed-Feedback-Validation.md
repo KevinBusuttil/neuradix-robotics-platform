@@ -176,8 +176,10 @@ This increment demonstrates the legal delayed-loop versus instantaneous-loop
 acceptance item. It does not implement deployment execution, delay scheduling or
 buffers. WP-A08 remains partial for separation/enforcement of runtime capabilities
 and physical driver permissions: a Safety label alone must never acquire access.
-The [host permission adapter follow-up](WP-A08-Actuator-Permission-Binding.md) implements a bounded software boundary; embedded/physical enforcement remains separate.
+The [host permission adapter follow-up](WP-A08-Actuator-Permission-Binding.md) (PR #20) implements a bounded software boundary. Embedded enforcement followed in the [embedded permission adapter](WP-A08-Embedded-Actuator-Permission.md) (PR #22, `ecc510e`), which is compiler-checked for MCU targets but not run on a board. Physical enforcement remains separate.
 Physical driver evidence remains necessary for any physical enforcement claim.
 A04/ACC-05 physical evidence, A05/ACC-09 broader resources/platforms, A06/ACC-08
-interchange/scale, A07/ACC-07 closed-loop evidence, A01's inventory and Gate A's
-other criteria remain open. No package or gate is completed by this change.
+interchange/scale, A07/ACC-07 closed-loop evidence, A01's optional-tool audit
+(its [inventory](WP-A01-Merged-State-Inventory.md) was added in M02.01) and
+Gate A's other criteria remain open. No package or gate is completed by this
+change.

@@ -6,7 +6,9 @@ the subsequent [heartbeat increment](WP-A05-Worker-Heartbeat.md) adds idle
 responsiveness policy. Comprehensive resource enforcement, other OS backends
 and deployment supervision remain deferred.
 WP-A04 remains partial, ACC-05 incomplete and Gate A open while physical response,
-board restart/timing, durable startup and resource evidence remain unavailable.
+board restart/timing, a board generation store and resource evidence remain
+unavailable. Host-level durable startup was integrated later, in
+[WP-A04.4](WP-A04.4-Generation-Reservation.md) (PR #24, `afe056d`).
 
 ## Reviewed baseline
 

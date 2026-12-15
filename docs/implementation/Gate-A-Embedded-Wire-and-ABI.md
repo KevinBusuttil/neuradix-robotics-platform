@@ -108,10 +108,12 @@ integrated in WP-A02.3 (PR #32).
 
 The serial framing crate is unchanged: its CRC and sequence number are not a
 wire-identity handshake. Transport-level binding, collision-checked compact
-channel IDs and their enforcement in gateways remain the next part of WP-A02.
+channel IDs and their enforcement in gateways were the next part of WP-A02.
 No truncated hash is introduced here. [WP-A02.1](WP-A02-Compact-Channel-Binding.md)
 (integrated, PR #26; post-merge digest-verification correction integrated,
-PR #27) adds the verified manifest and envelope binding.
+PR #27) adds the verified manifest and envelope binding, and
+[WP-A02.5](WP-A02-Reference-Gateway.md) (integrated, PR #34) enforces them in a
+telemetry-only host reference gateway.
 
 ## Validation and work-package status
 
@@ -136,8 +138,8 @@ firmware image, real serial communication or physical board execution.
 
 | Work package | This increment | Remaining acceptance work |
 | --- | --- | --- |
-| WP-A01 | Pins an existing development baseline; requires host C++ and a separate AVR compiler gate. | Complete evidence inventory and audit all optional-tool skips; the six development commits are integrated through PR #7. |
-| WP-A02 | Canonical scalar layout, versioned full wire identity, required decoder identity and cross-language regression tests. | RFC-0024. A reference gateway is proposed in [WP-A02.5](WP-A02-Reference-Gateway.md) (not merged). Channel-manifest tooling is integrated in [WP-A02.4](WP-A02-Compact-Channel-Binding.md#channel-manifest-tooling-wp-a024) (PR #33). The existing-recording migration fixture, pinned decoder and conversion are integrated in [WP-A02.2](WP-A02-Legacy-Recording-Migration.md) (PR #31), and the `record migrate` CLI in WP-A02.3 (PR #32). Compact-ID manifest and envelope binding are integrated in [WP-A02.1](WP-A02-Compact-Channel-Binding.md) (PR #26); its post-merge digest-verification correction is integrated (PR #27). |
+| WP-A01 | Pins an existing development baseline; requires host C++ and a separate AVR compiler gate. | Audit all optional-tool skips (M02.02). The merged-state evidence inventory is in [WP-A01-Merged-State-Inventory](WP-A01-Merged-State-Inventory.md) (M02.01); the six development commits are integrated through PR #7. |
+| WP-A02 | Canonical scalar layout, versioned full wire identity, required decoder identity and cross-language regression tests. | RFC-0024. A telemetry-only host reference gateway with a simulated producer is integrated in [WP-A02.5](WP-A02-Reference-Gateway.md) (PR #34); link sessions, manifest exchange and board-reported identity remain in WP-B06. Channel-manifest tooling is integrated in [WP-A02.4](WP-A02-Compact-Channel-Binding.md#channel-manifest-tooling-wp-a024) (PR #33). The existing-recording migration fixture, pinned decoder and conversion are integrated in [WP-A02.2](WP-A02-Legacy-Recording-Migration.md) (PR #31), and the `record migrate` CLI in WP-A02.3 (PR #32). Compact-ID manifest and envelope binding are integrated in [WP-A02.1](WP-A02-Compact-Channel-Binding.md) (PR #26); its post-merge digest-verification correction is integrated (PR #27). |
 | WP-A03 | Explicit AVR numeric profile, generated ABI guards, host scalar boundary tests and real AVR compile/link checks. | Execute golden vectors on a physical Uno, measure stack/runtime memory and timing, then add the selected MCU board profile. |
 
 Gate A remains open. WP-A04 safety time/finite bounds, WP-A05 Python process

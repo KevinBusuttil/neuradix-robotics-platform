@@ -47,7 +47,9 @@ destination or input; 3 contract invalid or unsupported; 4 binding, manifest or
 bindings-mismatch failure; 1 I/O, limits or publication. See the
 [tooling evidence](implementation/WP-A02-Compact-Channel-Binding.md#channel-manifest-tooling-wp-a024).
 
-Main also includes `record export` for the experimental MCAP subset and
+Main also includes `version`, `doctor`, `contract validate|inspect|hash`,
+`record inspect`, `explain command --at <ns>`, `graph validate [--contracts <dir>]`,
+`record export` for the experimental MCAP subset and
 `studio timeline|series` for headless inspection. These commands do not establish
 general MCAP interoperability or a graphical Studio. Project build/flash/run and
 the broader command tree below remain planned.
@@ -65,6 +67,7 @@ neuradix
 ├── build
 ├── check
 ├── contract
+├── channel
 ├── component
 ├── graph
 ├── run

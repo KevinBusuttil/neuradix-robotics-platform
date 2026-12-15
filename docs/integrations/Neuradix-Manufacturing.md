@@ -3,7 +3,7 @@
 Status: **planned integration; no runtime adapter or physical support added by this document.**
 Owner: Kevin Busuttil (product/architecture); delivery engineering and automation/commissioning
 roles to be assigned for each bounded increment. Recorded 27 September 2026; merge status updated
-28 September 2026.
+28 September 2026; platform evidence updated 15 December 2026.
 
 ## Purpose and product boundary
 
@@ -46,6 +46,31 @@ passed. Capability and plan entries record PR #18 and PR #20 as integrated. Offl
 and that host adapter are not deployed graph supervision, embedded or physical driver enforcement,
 authentication or a qualified manufacturing device adapter. WP-A08 remains partial. This
 documentation increment does not change those implementation claims or close Gate A.
+
+Updated 15 December 2026 against `main` at `41bc653` (PR #36). Since PR #20, these changes
+merged. The [merged-state inventory](../implementation/WP-A01-Merged-State-Inventory.md) gives
+the paths, tests and post-merge CI for each code claim among them:
+
+- [PR #22](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/22) (`ecc510e`): the
+  `no_std` embedded actuator-permission adapter. It is release cross-compiled for three MCU
+  targets and has not run on a board.
+- [PR #24](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/24) (`afe056d`):
+  durable generation reservation with a Linux host store. There is no board store.
+- PRs #26, #27 and #31 to #34: WP-A02.1 to A02.5. They add verified compact-channel binding,
+  legacy recording migration, the `record migrate` and `channel` commands, and a telemetry-only
+  host reference gateway that runs a simulated producer.
+- [PR #35](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/35) (`af4e59f`): makes
+  Gazebo-independent simulation mandatory at Milestone 5. It is not implemented.
+- [PR #36](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/36) (`41bc653`): the M01
+  product documents. Section 12 of the
+  [reference-system specification](../product/M01-Reference-System-Specification.md#12-ri-01-questions-for-the-manufacturing-integration)
+  records the RI-01 questions. Its proposed reference rig is not the RI-01 machine, and RI-01
+  remains open.
+
+None of these adds deployed graph supervision, a runtime task endpoint, a link session (WP-B06),
+authentication, physical driver enforcement, a graphical Studio, or a manufacturing device adapter
+or profile. No platform code has run on physical hardware. WP-A08 remains partial and Gate A
+stays open.
 
 Consult [Capability Status](../Neuradix_Capability_Status.md) and actual current code before implementation.
 A source file, graph acceptance, host test, simulated command or compiler check cannot establish

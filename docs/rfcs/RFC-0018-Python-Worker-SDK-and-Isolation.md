@@ -1,6 +1,6 @@
 # RFC-0018 — Python Worker SDK and Process Isolation
 
-- Status: Partially implemented (integrated WP-A05 I/O/heartbeat; per-process Linux resource branch)
+- Status: Partially implemented (integrated WP-A05 I/O and heartbeat, PRs #11 and #12, and per-process Linux CPU-time and address-space limits, PR #13 `741b5bc`)
 - Current plan: [Implementation Plan v0.4, WP-A05](../Neuradix_Implementation_Plan_v0.4.md#wp-a05); original scope: Functional Specification v0.5 §19, §41.6; complements RFC-0017
 - Crate: `neuradix-python`; Python library: `python/neuradix_worker.py`
 
