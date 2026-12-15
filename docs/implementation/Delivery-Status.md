@@ -66,15 +66,24 @@ Python 3.13, pandoc and the pre-installed Chromium.
 | Check | Method | Result | Reviewer |
 |---|---|---|---|
 | Whitespace | `git diff --check` | PASS | Self |
-| Links and anchors | Scripted check of relative targets and heading anchors | PASS, 0 broken | Self |
+| Links and anchors in changed files | Scripted check of relative targets and heading anchors | PASS, 0 broken | Self |
 | Privacy | Search for currency symbols, organisation and person names, emails and URLs | PASS | Self |
-| Scenario trace arithmetic | Recomputed, in a script, the 27 numeric cells of the section 7 trace, the 2 absolute delays, the timer wrap and the drift example | PASS, 31 values | Self |
-| Recorder channel count | Counted the inputs listed in section 2 | PASS, 19 | Self |
-| Review round 1 of `4b0b141` | Two lenses: compliance and measurement; safety, authority and claims | 39 findings: 1 blocker, 24 major, 14 minor. Applied in `2c34312`. The blocker was an unexpected restart after a stop-chain reset. | Automated, not the owner |
-| Review round 2 of `2c34312` | Fix confirmation of round 1, and a fresh regression pass checked against the integrated gate code | Round 1: 31 resolved, 8 partial. New: 1 blocker, 11 major, 17 minor, some overlapping. All checked against the code and documents and applied in this revision. The blocker was a restart after an RP2040 reboot, because a RAM latch does not survive it. | Automated, not the owner |
-| Review round 3 of this revision | Fix confirmation of round 2 | NOT RUN: in progress | Automated, not the owner |
+| Worked example | Recomputed every figure from the formulas in a script | PASS | Self |
+| One-page brief | pandoc to HTML, then Chromium print at A4 with 11 pt body and 15 mm margins; pages counted with `pdfinfo` | PASS, 1 page. pandoc's default 12 pt DOCX style gives 2 pages | Self |
+| Content against the M01.01 instructions | Two independent Claude reviewers with separate lenses: compliance and economics, technical claims | 1 blocker, 10 major and 10 minor findings, all applied | Automated, not the product lead |
 | Product-lead review | Not yet requested | NOT RUN | Product lead |
-| Owner approval of the specification | Not yet requested | NOT RUN | Product owner, platform lead, test/control owner and safety approver |
+| Rust workspace checks | Not applicable: no Rust source changed | NOT RUN locally | CI |
+
+**CI.** The `fmt • clippy • test • doc` job fails on `main` from `2624b59` onwards, for a reason
+unrelated to M01. The runner now uses Python 3.14, and the pinned `lz4==4.4.4` cannot be imported
+there, so the A06 fixture step fails. This branch fixes it, as the user requested. The fixture venv
+alone now uses Python 3.13 through `actions/setup-python` with `update-environment: false`, and the
+other steps keep the runner's `python3`. Locally on 3.13 the following pass:
+
+- `generate.py --check`, byte for byte.
+- `neuradix-record`, 80 tests.
+- `memory.py`.
+- `verify_export.py`.
 
 **Missing evidence:**
 
@@ -111,9 +120,11 @@ It also covers:
 - The safe state:
   - It holds while the RP2040 is unpowered, in reset or in its bootloader.
   - A watchdog bounds a firmware stall.
-  - Restart after any latch needs a local start input, never an Edge message.
-- The trusted boundary and a separate flashing mode.
-- Ownership, access and 19 unresolved decisions.
+  - Restart after any latch needs a local start input, never an Edge message. The start counts
+    only while the stop chain is closed and the motor supply is present.
+- The trusted boundary, by owning work package, and a separate maintenance mode for flashing,
+  debugging and store provisioning.
+- Ownership, access and 20 unresolved decisions.
 - The RI-01 machine, robot or cell, owner and adapter-cost questions.
 
 **Scenario trace.** The specification traces normal transit, a delayed report and real belt slip
@@ -147,19 +158,23 @@ No trial can pass against an unfilled threshold. No Manufacturing driver or adap
   as the integrated gate does. RP2040 rollover needs an approved test hook.
 - **ACC-06:** the physical behaviour the virtual counterpart must model.
 - **ACC-10:** the configuration that Studio and the CLI will later edit and inspect, and the
-  flashing mode they will use.
+  maintenance mode they will use to flash.
 - **ACC-16:** no claim of support for any board, rig or adapter.
 
-**Verification.** The final checks ran on the working tree based on `2c34312`.
+**Verification.** The final checks ran on the working tree based on `0f00f15`.
 
 | Check | Method | Result | Reviewer |
 |---|---|---|---|
 | Whitespace | `git diff --check` | PASS | Self |
 | Links and anchors | Scripted check of relative targets and heading anchors | PASS, 0 broken | Self |
+| Privacy | Search for currency symbols, organisation and person names, emails and URLs | PASS | Self |
 | Scenario trace arithmetic | Recomputed, in a script, the 27 numeric cells of the section 7 trace, the 2 absolute delays, the timer wrap and the drift example | PASS, 31 values | Self |
-| Recorder channel count | Counted the inputs listed in section 2 | PASS, 16 | Self |
-| Independent review of `4b0b141` | Two lenses: compliance and measurement; safety, authority and claims | 39 findings: 1 blocker, 24 major, 14 minor. All verified and applied. The blocker was an unexpected restart after a stop-chain reset. | Automated, not the owner |
-| Re-review of the revision | Fix confirmation and a fresh regression pass | NOT RUN: in progress | Automated, not the owner |
+| Recorder channel count | Counted the inputs listed in section 2 | PASS, 21 | Self |
+| Review round 1 of `4b0b141` | Two lenses: compliance and measurement; safety, authority and claims | 39 findings: 1 blocker, 24 major, 14 minor. Applied in `2c34312`. The blocker was an unexpected restart after a stop-chain reset. | Automated, not the owner |
+| Review round 2 of `2c34312` | Fix confirmation of round 1, and a fresh regression pass checked against the integrated gate code | Round 1: 31 resolved, 8 partial. New: 1 blocker, 11 major, 17 minor, some overlapping. Applied in `0f00f15`. The blocker was a restart after an RP2040 reboot, because a RAM latch does not survive it. | Automated, not the owner |
+| Review round 3 of `0f00f15` | Fix confirmation of round 2, by a safety and authority lens and a measurement and record lens | Round 2: 29 resolved, 7 partial, 1 unresolved. New: 7 major, 13 minor. One major was this record: the round-2 rows had overwritten the M01.01 table, which is now restored from `2c34312`. The safety majors were a start accepted with the stop chain open, a motor-supply loss outside the chain, and a watchdog paused by a debugger. All checked against the code and applied in this revision. | Automated, not the owner |
+| Review round 4 of this revision | Fix confirmation of round 3 | NOT RUN: in progress | Automated, not the owner |
+| Product-lead review | Not yet requested | NOT RUN | Product lead |
 | Owner approval of the specification | Not yet requested | NOT RUN | Product owner, platform lead, test/control owner and safety approver |
 
 **Missing evidence:**
@@ -167,16 +182,23 @@ No trial can pass against an unfilled threshold. No Manufacturing driver or adap
 - The owners' selection of the reference application.
 - Named owners for each role in section 10.
 - Approved limits, envelope, calibration, repeat counts and maximum report wait.
-- An approved hardware stop chain, local start input and restart prevention, with the safe state,
-  stopping time, watchdog timeout and procedure.
+- An approved hardware stop chain, motor-supply-loss handling, local start input and restart
+  prevention, with the safe state, stopping time, watchdog and procedure.
+- Both board generation stores provisioned with a registry-issued epoch; no registry exists yet.
 - Board revisions and component identities from section 3, recorded at bring-up.
 - Rig and board access.
 
 To rerun, the owners answer the unresolved decisions in section 11. M01.02 is then revised once,
 and the answers are recorded in M01.03.
 
-**Follow-up outside this step:** the capability register and the docs index still list the WP-A02.5
-reference gateway as proposed and not merged, although PR #34 merged it. Reconcile them separately.
+**Follow-up outside this step:** five documents still call the WP-A02.5 reference gateway proposed
+and not merged, although PR #34 merged it. Reconcile them separately:
+
+- `docs/Neuradix_Capability_Status.md`
+- `docs/README.md`
+- `docs/Neuradix_Embedded_Profile_Implementation_Plan_v0.2.md`
+- `docs/Neuradix_Implementation_Plan_v0.4.md`
+- `README.md`
 
 ## M01 decision: open inputs
 
