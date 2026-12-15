@@ -218,9 +218,9 @@ hard-real-time profile, fleet scale or enterprise HA claim follows from these te
 WP-A01 has an integrated source baseline, compiler evidence and a CI-checked
 [merged-state inventory](implementation/WP-A01-Merged-State-Inventory.md) (M02.01). The optional-tool
 audit is recorded in [Required tools and unavailable checks](implementation/WP-A01-Tool-Prerequisites.md)
-(M02.02). Its inventory self-test follow-up is fixed in M02.02a; the optional-tool follow-ups
-M02.02b and M02.02c remain. WP-A02 and WP-A03 are partial; their
-full acceptance criteria are unchanged. **Gate A remains open.**
+(M02.02). Its inventory self-test follow-up is fixed in M02.02a and its MCU allocator-scan
+follow-up in M02.02b; the recording-tool follow-up M02.02c remains. WP-A02 and WP-A03 are
+partial; their full acceptance criteria are unchanged. **Gate A remains open.**
 
 ## How to update this register
 

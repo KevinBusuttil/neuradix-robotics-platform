@@ -27,8 +27,9 @@ Step counts measure how work is organised, not percentage complete.
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
 | M02.01 | WP-A01 · Reconcile what actually merged | Built | Integrated on `main` at `7d360d0` (PR #37) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
 | M02.01a | WP-A01 · Reconcile stale current claims in evidence notes and RFCs | Built | Integrated on `main` at `7d360d0` (PR #39 merged into the PR #37 branch as `77f0f39`) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
-| M02.02 | WP-A01 · Make unavailable checks visible | PARTIAL: follow-ups M02.02b and M02.02c open | Integrated on `main` at `96e9e79` (PR #40) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02a |
-| M02.02a | WP-A01 · Inventory self-test mutation dropped | Built | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02b |
+| M02.02 | WP-A01 · Make unavailable checks visible | PARTIAL: follow-up M02.02c open | Integrated on `main` at `96e9e79` (PR #40) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02a |
+| M02.02a | WP-A01 · Inventory self-test mutation dropped | Built | Integrated on `main` at `294c916` (PR #41) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02b |
+| M02.02b | WP-A01 · MCU allocator scan | Built | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02c |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -518,6 +519,7 @@ To rerun, check out the branch and run the commands above.
   self-test when it cannot be built. Restores 30 of 30. Done in M02.02a.
 - **M02.02b · MCU allocator scan:** capture the `llvm-nm -u` output before the allocator check
   in `tools/ci/mcu_actuator.sh`, so that a failing `llvm-nm` aborts instead of reading as a pass.
+  Done in M02.02b.
 - **M02.02c · Recording-tool checks under optimisation:** replace the bare `assert` checks in
   the three recording scripts with checks that exit non-zero under `python -O`.
 
@@ -576,16 +578,100 @@ traced check is affected.
 | Missing case made visible | A temporary copy of the inventory, in the same directory, with the PR #6 link removed from rows `BASE.CODEC` and `BASE.AVR`, so that no row names a pull request merged off the first-parent line. Run with the new and the previous checker, then deleted. | New: fails, names the case; previous: passes silently | FAIL as intended with the new checker: the check passed, then `self-test merge into another branch: not built (...)`, 29 of 30, `FAIL mutation 'merge into another branch' changed nothing`, exit 1. The previous checker printed 29 of 29 and exited 0. | Self |
 | No other case can be dropped | Reading every other mutation and helper in `self_test` | None is conditional | PASS: every other mutation is always built; one whose text cannot apply leaves the text unchanged and is reported as `changed nothing`, and a missing anchor row raises an error | Self |
 | Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken links or anchors in the 5 changed Markdown files; `git diff --check` silent; no match | Self |
-| CI on this branch | Run by the pull request's CI | Pass, with 30 of 30 in the inventory job | See the pull request | CI |
+| CI on this branch | PR #41: push run 49595717932 and pull-request run 49595774932 on `5d7f62f` | Pass, with 30 of 30 in the inventory job | PASS, 5 of 5 jobs in each run; both inventory jobs printed `self-test: 30 of 30 mutations rejected` | CI |
 | Automated review | Two automated Claude reviewers. One covered the code, the controls and any remaining silent-loss path. The other checked every changed documentation statement against the code, Git and CI. | No blocker or major | Met: 1 distinct finding, minor, reported by both. The new code comment said only the merge's position could reject the mutation, but row `BASE.CODEC` also names PR #7, so the check reports a second problem; the self-test still requires the position problem. The comment was corrected, and one sentence of the inventory method text made exact. They reproduced every result in this table, found no remaining path where a mutation is dropped silently, and confirmed that every inventory job since PR #37 merged printed 29 of 29. Not re-reviewed after the fix. | Automated, not the Platform lead |
 | Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
 
 **Missing evidence:** an independent Platform-lead review of the change. To rerun, check out the
 branch with its full history and run the commands above.
 
+## M02.02b · WP-A01 · MCU allocator scan
+
+Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, fast-forwarded to `main` at
+`294c916` after PR #41 merged. No pull request was open at the start. This step takes the second
+M02.02 follow-up. M02.02 and M01 stay open.
+
+**Problem.** `tools/ci/mcu_actuator.sh` scanned for heap-allocator references with
+`if "$nm" -u ... 2>/dev/null | grep -Ei '...'; then`. Under `pipefail` a pipeline takes the
+failing status of `llvm-nm`, so the condition was false whenever `llvm-nm` failed on that pass,
+even when `grep` had just printed a match. The script then reported `no heap allocator
+references`, and the error went to `/dev/null`. An absent `llvm-nm` was already refused. One that
+failed on every call was stopped by the next check, the manifest-digest check, with the wrong
+message.
+
+Verifying the fix found a second fault in that check. It piped `llvm-nm -C` into `grep -q`, which
+stops reading at its first match, so `llvm-nm` could fail on SIGPIPE: the toolchain's LLVM 21
+build is killed by it (status 141), and the system LLVM 18 build exits with status 74. The check
+then reported `manifest digest check not compiled ... scan is blind` for objects that contain the
+function. That fails safe, but at random.
+
+**Delivered:**
+
+- `tools/ci/mcu_actuator.sh`: the allocator scan captures the `llvm-nm -u` listing before
+  searching it, so a failing `llvm-nm` stops the script under `set -e`, and its error stays in
+  the log. The listing must contain at least one undefined-symbol line, or the script fails with
+  `allocator scan is blind`. The allocator pattern and the objects scanned are unchanged. The
+  manifest-digest check captures its `llvm-nm -C` listing first in the same way, which removes
+  the SIGPIPE failure. The provisioning-symbol checks already did this. Two `llvm-nm` pipes
+  remain, and neither uses `grep -q`: the footprint count, which fails unless the footprint
+  symbol is listed, and the size listing, which only prints. The script's other two pipes do not
+  run `llvm-nm`: `rustc -vV | sed`, and `ls -t ... | head -n 1`, which can only fail closed, and
+  only with dozens of stale builds of one library. The undefined-symbol line proves that the
+  listing is not empty, not that every object was listed: a tool that exits 0 after doing less
+  work, such as an `llvm-nm` that skips objects or an `ar` that extracts nothing for some
+  libraries, still passes, as it did before.
+- Updated the M02.02b follow-up and the MCU row in
+  [Required tools and unavailable checks](WP-A01-Tool-Prerequisites.md#follow-ups), Capability
+  Status and the WP-A01 row of the Gate A note. M02.02a is now integrated on `main` at `294c916`,
+  and the CI results of its pull request are recorded.
+
+Runtime behaviour is unchanged. No Rust, cargo-test or workflow file changed; the only code change
+is to the CI check script `tools/ci/mcu_actuator.sh`.
+
+**Checks traced:** ACC-16, through WP-A01: a required check cannot pass when its tool fails. The
+WP-A08 and WP-A02 MCU compilation evidence keeps its meaning, because the scanned objects and
+patterns are unchanged. No other traced check is affected.
+
+**Verification.** Checks ran on the working tree based on `294c916`, on Linux, with Rust 1.94.1,
+the three bare-metal targets added with `rustup target add`, GNU bash 5.2.21, and two builds of
+`llvm-nm`: the system LLVM 18.1.3 one and LLVM 21.1.8 from the toolchain's `llvm-tools`
+component, which CI uses. The stand-in `llvm-nm` passes every call to the system `llvm-nm`
+except `-u`, which it answers as each case requires. The container had no `llvm-tools`
+component at the start, and the stand-in runs were made in that state, with the stand-in first
+on `PATH`. The script's own fallback therefore chose it, and the script was not edited for the
+test. The component was added for the toolchain runs, and nothing present at the start was
+removed. The previous script ran as an untracked copy of `294c916`'s
+`tools/ci/mcu_actuator.sh` in `tools/ci/`, deleted afterwards.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #41 | Actions API, run 49625076852 on `294c916` | All jobs pass, with 30 of 30 in the inventory job | PASS, all five jobs; `self-test: 30 of 30 mutations rejected for their reason` | Self |
+| Gap reproduced | Previous script with the stand-in, 3 runs per case. Its `-u` call printed `U __rust_alloc` and failed; printed the real listing and failed; failed with no output; or succeeded with no output. | Each case should fail. The previous script reports `no heap allocator references`. | Gap confirmed. In all 12 runs, every target reached printed `no heap allocator references`, also right after the stand-in's own `U __rust_alloc` line. 5 of the 9 runs with a failing `llvm-nm` ended `MCU actuator compilation evidence complete` with exit 0. The other 7 of the 12 runs, the other 4 with a failing `llvm-nm` and the 3 with an empty listing, exited 1 later, each at the manifest-digest check's SIGPIPE failure. | Self |
+| Fix | Fixed script with the same four cases, 3 runs each | Stops at the first `-u` call | FAIL as intended: exit 1 in all 12 runs, on the first target. The three failing cases stop at the capture and show the stand-in's error. The empty case reports `no undefined symbols listed for thumbv6m-none-eabi; allocator scan is blind`. | Self |
+| Allocator still detected | Both scripts with a stand-in that adds `U __rust_alloc` to the real listing and succeeds, 3 runs each. A scratch `no_std` crate with one `Box::new`, built in release for each target, its `llvm-nm -u` listing searched with the script's pattern. | Detected | PASS: both scripts print the symbol and `heap allocator reference found for thumbv6m-none-eabi`, exit 1. On all three targets the `Box` objects reference `_RNvCs1Y7DaGC1cwg_7___rustc12___rust_alloc`, which the pattern matches. | Self |
+| Working prerequisite | Fixed script with the stand-in passing every call to the system `llvm-nm`, 3 runs. With the toolchain's `llvm-nm`, as in CI: 3 runs on the existing build and 1 from an empty `CARGO_TARGET_DIR`, which made 37 crate builds: 12 crates for each target and one host build dependency. | Pass on all three targets | PASS, exit 0 in all 7 runs; each target reports `no heap allocator references` and `no provisioning symbols`. The previous script failed all 3 pass-through runs with the system `llvm-nm`, at the manifest-digest check. | Self |
+| `llvm-nm -u` on the real objects | The `-u` call alone on each target's extracted objects, with each `llvm-nm` | Exit 0, no error output | PASS: exit 0 and no error output with both builds; 124, 110 and 114 `U` lines (81, 72 and 76 distinct symbols) across 8 objects for thumbv6m, thumbv7em and riscv32imc | Self |
+| Manifest-digest SIGPIPE | The previous and the new form of the check, 200 times each per target, in a subshell with `set -euo pipefail`, on the extracted transport objects: with the toolchain's `llvm-nm` on all three targets (the previous form in two rounds, the new form in one), and with the system `llvm-nm` on thumbv6m and riscv32imc, not thumbv7em | The new form never fails | PASS for the new form: 0 failures in 600 runs with the toolchain's `llvm-nm` and in 400 with the system one. The previous form failed with the toolchain's `llvm-nm` 1 of 200 times on thumbv6m in one round and 1 of 200 on riscv32imc in the other, 2 of 1,200 overall. With the system `llvm-nm` it failed 5 of 200 on thumbv6m and 131 of 200 on riscv32imc. Thumbv7em is affected too: the third `listing-then-fail` run of the previous script failed there. Rates vary between rounds. | Self |
+| Static checks | `bash -n`; ShellCheck 0.11.0 at style level on the fixed and the previous script | No new finding | PASS: syntax clean. The only note on either is SC2012 (info) on the unchanged `ls -t ... \| head -n 1` line. | Self |
+| Rust workspace checks | `cargo fmt`, `clippy`, `test` and `doc` | n/a | NOT RUN locally: no Rust file changed. The *fmt • clippy • test • doc* job of the pull request's CI runs them. | CI |
+| Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken among 62 relative links and anchors in the 4 changed Markdown files; `git diff --check` silent; no match | Self |
+| CI on this branch | Run by the pull request's CI | All five jobs pass; the MCU job passes on all three targets | See the pull request | CI |
+| Automated review | Two automated Claude reviewers, each followed by a verifier that tried to refute its findings. One covered the script, the cases and any remaining silent pass; it ran the cases again and added stand-ins of its own. The other checked every changed documentation statement against the code, Git, CI and the logs. | No blocker or major | Met: 13 reports, 11 distinct, 5 minor and 6 nits, no blocker or major. Minors: "two pipes remain" ignored the script's two pipes that do not run `llvm-nm`; this row's result was a placeholder; the rerun procedure removed the `llvm-tools` component, which the M02.02 brief rules out; the SIGPIPE row did not say that thumbv7em was not run with the system `llvm-nm`; and "the other 7 runs" was unclear. Nits: LLVM 18's `llvm-nm` exits 74 on SIGPIPE rather than being killed; `U` lines, not distinct symbols; crate builds, not crates; the "test file" wording; the empty-listing proof does not show that every object was listed; and a capture killed by an external signal stops the script without naming the check. All were applied except the last two: the first is now described under *Delivered* as a remaining limit, and the second still fails. Both reviewers reproduced the gap, the fix and the controls. Their own stand-ins (a listing on stderr only, a listing followed by SIGPIPE, `-C` failing) passed the previous script or failed it with the wrong message, and stopped the fixed one. The new forms failed in none of their runs. Not re-reviewed after the fixes. | Automated, not the Platform lead |
+| Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
+
+**Missing evidence:** an independent Platform-lead review of the change. To rerun, check out the
+branch, add the three targets and the `llvm-tools` component, and run `tools/ci/mcu_actuator.sh`.
+For the failure cases, uninstall nothing. Put two scripts first on `PATH`: a stand-in `llvm-nm`
+that answers `-u` as each case above requires and passes every other call on, and a `rustc` that
+answers only `rustc --print sysroot`, with a path that does not exist, and passes every other
+call to the real `rustc`. The script then falls back to the stand-in without being edited. This
+procedure was checked on this tree with the component installed: the failing and the empty
+listings stopped the script, and the pass-through case passed.
+
 ## Next step
 
-**M02.02b · WP-A01 · MCU allocator scan**: capture the `llvm-nm -u` output before the allocator
-check in `tools/ci/mcu_actuator.sh`, so that a failing `llvm-nm` aborts instead of reading as a
-pass. Then M02.02c. M02.02 closes when both are done and its independent review is complete.
+**M02.02c · WP-A01 · Recording-tool checks under optimisation**: replace the bare `assert` checks
+in `generate.py`, `verify_export.py` and `memory.py` under `crates/record/tests/fixtures` with
+explicit checks that exit non-zero, and show a violation passing under `python -O` before the fix
+and failing after it. M02.02 closes when M02.02c is done and its independent review is complete.
 Then **M02.03 · WP-A02 · Finish the wire decision**.
