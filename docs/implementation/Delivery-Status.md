@@ -423,9 +423,15 @@ source changed.
 PR #39 merged into the M02.01 branch as `77f0f39`, and that branch merged to `main` in PR #37 as
 `7d360d0`. To rerun, check out `main` with its full history and run the commands above.
 
-**Still open from the M02.01 follow-ups:** the 32 superseded figure links. The ADR path in
-`rust-toolchain.toml` and the exit-code doc comment in `crates/cli/src/exit.rs` were fixed in
-PR #38, merged to `main` as `f7715a5`.
+**Still open from the M02.01 follow-ups:**
+
+- no automated test for `neuradix doctor` or `neuradix contract inspect`;
+- the deprecated `rustup show` toolchain install in CI;
+- the inventory check's stated limits;
+- the 32 superseded figure links.
+
+The ADR path in `rust-toolchain.toml` and the exit-code doc comment in `crates/cli/src/exit.rs`
+were fixed in PR #38, merged to `main` as `f7715a5`.
 
 ## M02.02 · WP-A01 · Make unavailable checks visible
 
@@ -448,8 +454,10 @@ were 7 reports and 5 distinct gaps:
 
 Every other tool use in scope fails when its tool is missing. This was an automated audit, not
 the independent review. Verification for this step found one more gap, outside the audit's
-missing-tool scope: since PR #39 merged, the inventory check's self-test drops one of its
-mutations without failing (M02.02a).
+missing-tool scope. Since PR #37 merged the M02.01 branch into `main`, the inventory check's
+self-test has dropped one of its mutations without failing (M02.02a). PR #37's own pull-request
+run showed the drop before that PR was merged. It went unnoticed because the self-test still
+passed.
 
 **Delivered:**
 
@@ -492,9 +500,10 @@ test, as an unprivileged local user with passwordless `sudo`, as on the CI runne
 | Workspace tests | `cargo test --locked --workspace --exclude neuradix-python --no-fail-fast` | Pass | PASS, exit 0; no failure; 5 ignored, the five above | Self |
 | Python SDK suite | `python3 -B -m unittest discover -s python/tests -v` as `nobody` | Pass | PASS, 6 tests | Self |
 | Formatting, Clippy and docs | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings`; `cargo doc --locked --workspace --no-deps` | Clean | PASS, each exit 0 | Self |
-| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test`, on this tree, on `7d360d0`, and in worktrees at `3f4f063` and `658a048` | PASS, every mutation rejected | PASS, exit 0, with the same output on this tree and on `7d360d0`: 33 rows, 139 paths, 27 examples, 88 tests, 33 merge commits (24 distinct), 44 unnamed-evidence sources (31 distinct); 29 of 29 mutations rejected; 31 of 31 source cases. At `658a048`, the M02.01 tip, 30 of 30 were rejected. The missing case is *merge into another branch*, no longer built since PR #39's merge (M02.02a). The *Merged-state claim inventory* job of run 49580941568 on `7d360d0` also printed 29 of 29. | Self |
-| Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No new broken link; no output; none | PASS: 0 broken links or anchors in the 5 changed Markdown files and the new note; `git diff --check` silent; no match | Self |
-| MCU and AVR jobs on this change | Not run locally: no code they build changed | n/a | NOT RUN; CI runs them on the pull request | n/a |
+| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test`, on this tree, on `7d360d0`, and in worktrees at `3f4f063` and `658a048` | PASS, every mutation rejected | PASS, exit 0, with the same output on this tree and on `7d360d0`: 33 rows, 139 paths, 27 examples, 88 tests, 33 merge commits (24 distinct), 44 unnamed-evidence sources (31 distinct); 29 of 29 mutations rejected; 31 of 31 source cases. At `658a048`, and at PR #37's head `77f0f39` (push run 49575293620), 30 of 30 were rejected. The missing case is *merge into another branch*. It has not been built since PR #37 merged the branch into `main`, where `77f0f39` is a second parent (M02.02a). PR #37's pull-request run 49575311996, on the merge with `main`, already printed 29 of 29. So did the *Merged-state claim inventory* job of run 49580941568 on `7d360d0`. | Self |
+| Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No new broken link; no output; none | PASS: 0 broken links or anchors in the 4 changed Markdown files and the new note; `git diff --check` silent; no match | Self |
+| CI on `cb39bdd`, the first commit of this step | PR #40: push run 49587979325 and pull-request run 49588054852 | All jobs pass | PASS, 5 of 5 jobs in each run. The MCU and AVR jobs were not run locally, because no code they build changed. The `build-test` log shows the four `worker` tests passing in both the package step and the workspace step. | CI |
+| Automated review of `cb39bdd` | Two automated Claude reviewers. One checked every added documentation statement against the repository, Git and CI. The other tried to make the fixed tests pass without a working `python3`, searched for other silent-pass paths, and checked the follow-up diagnoses. | No blocker or major | Not met at first: 10 reports, 9 distinct, 2 major and 7 minor, no blocker. Both reviewers found the test fix sound: no case they tried let a `worker` test pass without a working `python3`. Majors: M02.02a gave PR #39's merge as the trigger, not PR #37's merge into `main`; and the note said every job installs or checks its tools first, but the AVR job has no toolchain step and GNU time is not checked first. Minors: `memory.py` was placed in the pinned environment; a file count; an incomplete list of open M02.01 follow-ups; "every tool" and the `doctor` sentence overclaimed; closure statements omitted the independent review; "every check" in M02.02c; and the PR #6 wording in M02.02a. All were applied in this revision, which was not re-reviewed. The commit message of `cb39bdd` keeps the wrong trigger. | Automated, not the Platform lead |
 | Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
 
 **Missing evidence:** an independent Platform-lead review of the fix and the behaviour table.
@@ -504,8 +513,8 @@ To rerun, check out the branch and run the commands above.
 [Required tools and unavailable checks](WP-A01-Tool-Prerequisites.md#follow-ups):
 
 - **M02.02a · Inventory self-test mutation dropped:** build the *merge into another branch*
-  mutation from a merge whose pull request a row names (PR #6), and fail the self-test when it
-  cannot be built. Restores 30 of 30.
+  mutation from a merge whose pull request a row names (PR #6's `e893bfe`), and fail the
+  self-test when it cannot be built. Restores 30 of 30.
 - **M02.02b · MCU allocator scan:** capture the `llvm-nm -u` output before the allocator check
   in `tools/ci/mcu_actuator.sh`, so that a failing `llvm-nm` aborts instead of reading as a pass.
 - **M02.02c · Recording-tool checks under optimisation:** replace the bare `assert` checks in
@@ -517,11 +526,13 @@ To rerun, check out the branch and run the commands above.
   `.gitignore` does not exclude `__pycache__`.
 - The Python SDK suite runs on the runner's unpinned `python3` and asserts no test count. On
   Python 3.11 an empty discovery exits 0; Python 3.12 and later fail it.
-- The WP-A04.4, A05, A06, A07 and A08 notes still describe the optional-tool audit as open or
-  partial. Reconcile them when M02.02a to M02.02c close.
+- The WP-A04.4, A05, A06, A07 and A08 notes, the inventory's status line and Plan v0.4's WP-A01
+  progress still describe the optional-tool audit as open or partial. Reconcile them when M02.02
+  closes.
 
 ## Next step
 
 **M02.02a · WP-A01 · Inventory self-test mutation dropped**, the first follow-up above: it is a
-regression on `main` in a required CI job. Then M02.02b and M02.02c, which close M02.02, then
-**M02.03 · WP-A02 · Finish the wire decision**.
+regression on `main` in a required CI job. Then M02.02b and M02.02c. M02.02 closes when those
+are done and its independent review is complete. Then **M02.03 · WP-A02 · Finish the wire
+decision**.
