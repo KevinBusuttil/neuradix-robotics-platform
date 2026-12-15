@@ -23,7 +23,7 @@ Step counts measure how work is organised, not percentage complete.
 |---|---|---|---|---|---|---|
 | M01.01 | Draft an offer someone can evaluate | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: product-lead review and customer interviews | Product lead, to be named | M01.02 |
 | M01.02 | Specify one measurable reference system | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: owner selection and approvals | Platform lead and test/control owner, to be named; product owner confirms | M01.03 |
-| M01.03 | Review the opportunity and start the evidence register | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: the eight M01 inputs and product-owner review | Product owner, to be named | M02.01 |
+| M01.03 | Review the opportunity and start the evidence register | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: MI-1 to MI-8, and product-lead and product-owner review | Product owner, to be named | M02.01 |
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
 
 ## M01.01 · Draft an offer someone can evaluate
@@ -210,47 +210,35 @@ proposed and not merged, although PR #34 merged it. Reconcile them separately:
 Recorded 15 December 2026 on the same branch (PR #36), with `main` at `8699d14`.
 
 **Delivered** (documentation only; runtime behaviour unchanged): the
-[M01 decision record and evidence register](../product/M01-Decision-Record.md). It contains:
+[M01 decision record and evidence register](../product/M01-Decision-Record.md). Its sections are
+the decision and its revision rule, the reconciliation, the missing inputs, the evidence register,
+actual capacity, external dependencies, the proposed A-package owners and reviewers, the open
+decisions, the next experiment and independent work. The missing inputs replace the open-inputs
+table that M01.01 started here. The [brief](../product/M01-Design-Partner-Brief.md) status line now
+links the record.
 
-- The decision: not decided, because no attributable evidence exists for customer interest, a
-  baseline or equipment access. The offer stays provisional and M01 stays open. The record says when
-  it may be revised, so later runs do not rewrite a pending decision.
-- A reconciliation of the brief and specification with what exists. There are no discovery notes,
-  no baseline and no rig. CI builds are the only equipment. The remote review offer needs no rig, so
-  customer discovery does not wait for one.
-- Eight missing inputs, MI-1 to MI-8. Each says what evidence counts and who supplies it. They
-  replace the open-inputs table that M01.01 started here.
-- An evidence register with five repository references and the format for private references.
-- Actual capacity and external dependencies, in separate tables.
-- Proposed owner roles and independent reviewer roles for WP-A01 to WP-A08, with review focus,
-  retained work and four independence rules.
-- Open decisions, and the next experiment: discovery round 1, run by the product owner.
+**State:** decision pending, offer provisional, M01 open.
 
-The [brief](../product/M01-Design-Partner-Brief.md) status line now links the record and says that
-the offer is provisional.
+**Checks traced:** ACC-16 only. No other traced check is affected.
 
-**Checks traced:** ACC-16 only. The record claims no supported product, rig or customer. No other
-traced check is affected.
-
-**Verification.** Checks ran on the working tree based on `6739e15`.
+**Verification.** Checks ran on the working tree based on `83d16d1`.
 
 | Check | Method | Result | Reviewer |
 |---|---|---|---|
 | Whitespace | `git diff --check` | PASS | Self |
 | Links and anchors | Scripted check of relative targets and heading anchors | PASS, 0 broken | Self |
 | Privacy | Search for currency symbols, organisation and person names, emails and URLs other than this repository's | PASS | Self |
-| Package table | Script: owner roles match the plan, M02 steps match the guide, and no package has its owner as reviewer | PASS, 8 of 8 | Self |
-| Inputs coverage | Script: every M01 decision input and every M01.03 evidence class maps to an MI row | PASS, 8 inputs | Self |
-| Content against M01.03 | Two independent Claude reviewers with separate lenses: compliance with M01.03 and the working rules; factual accuracy against the repository | Running; findings not yet applied | Automated, not the product lead |
+| Package table | Script: owner roles match the plan, M02 steps match the guide, no package has its owner as reviewer, and each consumer or supplier relation matches the plan's dependencies | PASS, 8 of 8. It caught a wrong A02 relation, since corrected. | Self |
+| Inputs coverage | Script: every M01 decision input and every M01.03 evidence class maps to an MI row | PASS, 9 rows (MI-7 has two parts) | Self |
+| Content against M01.03, review of `83d16d1` | Two automated Claude reviewers with separate lenses: compliance with M01.03 and the working rules; factual accuracy against the repository | 24 findings: 10 major, 14 minor, no blocker. All applied in this revision, which was not re-reviewed. The majors covered the revision rule, the operator and budget-holder inputs, the session-capacity claim, the private-evidence format, the missing first step (MI-1), the retained A-package work and the reviewer rationale, now based on the plan's dependencies. | Automated, not the product lead |
+| Confirmation of the 24 fixes | One automated Claude reviewer; verdict per finding, and new blocker or major findings only | Recorded in the PR #36 description | Automated, not the product lead |
 | Product-lead and product-owner review | Not yet requested | NOT RUN | Product lead, product owner |
 
-**Missing evidence:** MI-1 to MI-8 in the decision record. To rerun, the product owner supplies at
-least one input. M01.03 is then revised once, as section 1 of the record describes.
+**Missing evidence:** MI-1 to MI-8 in the decision record. To rerun, company management names the
+product owner (MI-1). The product owner then supplies the other inputs and runs discovery round 1.
+Section 1 of the record says what each arrival changes.
 
 ## Next step
 
-**M02.01 · WP-A01 · Reconcile what actually merged.** It is independently actionable because it
-needs only the repository, its pull requests and CI. It covers the nine stale WP-A02.5 documents
-listed under M01.02. `main` CI fails until this branch's interpreter pin merges, so start M02.01
-after PR #36 merges or from this branch. M01 stays open until the product owner supplies the
-missing inputs.
+**M02.01 · WP-A01 · Reconcile what actually merged**, independently actionable; see
+[section 10 of the decision record](../product/M01-Decision-Record.md#10-independent-work).
