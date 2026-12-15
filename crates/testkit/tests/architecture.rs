@@ -1,12 +1,18 @@
 //! Enforces the workspace dependency-direction rules from the implementation
 //! plan. The packages and their normal dependencies come from
-//! `cargo metadata`, so every manifest form cargo accepts is covered:
-//! target-specific and dotted tables, quoted keys and renamed (`package =`)
-//! dependencies alike. Every workspace package under `crates/`, at any depth,
-//! needs a rule. Cargo already prevents dependency *cycles*; this test
-//! additionally prevents forbidden *directions* (for example, `contracts` must
-//! depend on no internal crate, and nothing may depend on `cli` or `testkit`
-//! as a normal dependency). Dev and build dependencies are not checked.
+//! `cargo metadata`, so target-specific and dotted tables, quoted keys,
+//! inherited, optional and renamed (`package =`) dependencies are all read.
+//! A dependency is internal when it names a workspace package, wherever cargo
+//! takes it from. Every workspace package under `crates/`, at any depth, needs
+//! a rule, and every workspace package must be under `crates/` or
+//! `examples/`. Every local path package that `Cargo.lock` records must be a
+//! workspace member, so no excluded or outside package can stand between two
+//! crates, whatever brings it in. Cargo already prevents dependency *cycles*;
+//! this test additionally prevents forbidden *directions* (for example,
+//! `contracts` must depend on no internal crate, and nothing may depend on
+//! `cli` or `testkit` as a normal dependency). Not checked: dev and build
+//! dependencies, the dependencies of example packages, and dependencies that
+//! arrive through registry or git packages.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -106,10 +112,22 @@ fn workspace_root() -> PathBuf {
 #[derive(Debug)]
 struct Package {
     name: String,
-    /// The directory holding the package's `Cargo.toml`, canonicalised.
+    version: String,
+    /// The directory holding the package's `Cargo.toml`, as cargo reports it.
+    reported: PathBuf,
+    /// The same directory, canonicalised.
     dir: PathBuf,
-    /// Internal (`neuradix-*`) normal dependencies, by real package name.
+    /// Normal dependencies on workspace packages, by real package name.
     internal: BTreeSet<String>,
+    /// Normal path dependencies: real package name and canonical directory.
+    path_deps: Vec<(String, PathBuf)>,
+}
+
+/// What `cargo metadata --no-deps` reports for a workspace.
+struct Workspace {
+    packages: Vec<Package>,
+    /// The build-output directory, canonicalised where it exists.
+    target_dir: PathBuf,
 }
 
 fn canonical(path: &Path) -> PathBuf {
@@ -118,7 +136,7 @@ fn canonical(path: &Path) -> PathBuf {
 
 /// Every member of the workspace rooted at `root`, from
 /// `cargo metadata --no-deps`, which reads no registry.
-fn workspace_packages(root: &Path) -> Vec<Package> {
+fn workspace(root: &Path) -> Workspace {
     let output = Command::new(env!("CARGO"))
         .args([
             "metadata",
@@ -137,47 +155,125 @@ fn workspace_packages(root: &Path) -> Vec<Package> {
         String::from_utf8_lossy(&output.stderr)
     );
     let metadata: Value = serde_json::from_slice(&output.stdout).expect("cargo metadata JSON");
-    let mut packages: Vec<Package> = metadata["packages"]
-        .as_array()
-        .expect("packages")
+    let listed = metadata["packages"].as_array().expect("packages");
+    let names: BTreeSet<&str> = listed
+        .iter()
+        .map(|package| package["name"].as_str().expect("package name"))
+        .collect();
+    let mut packages: Vec<Package> = listed
         .iter()
         .map(|package| {
-            let manifest = PathBuf::from(package["manifest_path"].as_str().expect("manifest_path"));
+            let manifest = Path::new(package["manifest_path"].as_str().expect("manifest_path"));
+            let reported = manifest.parent().expect("manifest directory").to_path_buf();
             Package {
                 name: package["name"].as_str().expect("package name").to_owned(),
-                dir: canonical(manifest.parent().expect("manifest directory")),
-                internal: internal_dependencies(package),
+                version: package["version"]
+                    .as_str()
+                    .expect("package version")
+                    .to_owned(),
+                dir: canonical(&reported),
+                reported,
+                internal: internal_dependencies(package, &names),
+                path_deps: normal_dependencies(package)
+                    .filter_map(|dependency| {
+                        let path = dependency["path"].as_str()?;
+                        Some((
+                            dependency["name"]
+                                .as_str()
+                                .expect("dependency name")
+                                .to_owned(),
+                            canonical(Path::new(path)),
+                        ))
+                    })
+                    .collect(),
             }
         })
         .collect();
     packages.sort_by(|a, b| a.name.cmp(&b.name));
-    packages
+    let target_dir = PathBuf::from(
+        metadata["target_directory"]
+            .as_str()
+            .expect("target_directory"),
+    );
+    Workspace {
+        packages,
+        target_dir: std::fs::canonicalize(&target_dir).unwrap_or(target_dir),
+    }
 }
 
-/// The internal (`neuradix-*`) normal dependencies of one `cargo metadata`
-/// package: every dependency with no `kind`, target-specific ones included,
-/// by real package name even where the dependency is renamed. Dev (`"dev"`)
-/// and build (`"build"`) dependencies are left out.
-fn internal_dependencies(package: &Value) -> BTreeSet<String> {
+/// Dependencies with no `kind`: normal ones, target-specific ones included.
+/// Dev (`"dev"`) and build (`"build"`) dependencies are left out.
+fn normal_dependencies(package: &Value) -> impl Iterator<Item = &Value> {
     package["dependencies"]
         .as_array()
         .expect("dependencies")
         .iter()
         .filter(|dependency| dependency["kind"].is_null())
+}
+
+/// The normal dependencies of one `cargo metadata` package on workspace
+/// packages, by real package name even where the dependency is renamed, and
+/// whether it is declared by path, workspace, registry, git or `[patch]`.
+fn internal_dependencies(package: &Value, workspace: &BTreeSet<&str>) -> BTreeSet<String> {
+    normal_dependencies(package)
         .map(|dependency| dependency["name"].as_str().expect("dependency name"))
-        .filter(|name| name.starts_with("neuradix-"))
+        .filter(|name| workspace.contains(name))
         .map(str::to_owned)
         .collect()
 }
 
-/// Every workspace package whose manifest is under `crates/`, at any depth.
-/// The layering and registration checks both start from this list, so a new
-/// crate cannot escape them by being left out of a hand-written list.
+/// Packages that `Cargo.lock` records without a `source`, which makes them
+/// local path packages, and that are not workspace members, as
+/// `name version`. Cargo writes the lock file, and CI builds with `--locked`,
+/// so it lists every package the workspace resolves, for every dependency
+/// kind and platform and through any `[patch]` entry.
+fn local_packages_outside(root: &Path, packages: &[Package]) -> Vec<String> {
+    let lock = std::fs::read_to_string(root.join("Cargo.lock"))
+        .unwrap_or_else(|e| panic!("read {}: {e}", root.join("Cargo.lock").display()));
+    let members: BTreeSet<(&str, &str)> = packages
+        .iter()
+        .map(|package| (package.name.as_str(), package.version.as_str()))
+        .collect();
+    let (mut outside, mut entry) = (Vec::new(), None::<(String, String, bool)>);
+    for line in lock.lines().chain(std::iter::once("[end]")) {
+        if line.starts_with('[') {
+            if let Some((name, version, false)) = entry.take()
+                && !members.contains(&(name.as_str(), version.as_str()))
+            {
+                outside.push(format!("{name} {version}"));
+            }
+            if line == "[[package]]" {
+                entry = Some((String::new(), String::new(), false));
+            }
+        } else if let Some((name, version, sourced)) = entry.as_mut() {
+            if let Some(value) = line.strip_prefix("name = ") {
+                *name = value.trim_matches('"').to_owned();
+            } else if let Some(value) = line.strip_prefix("version = ") {
+                *version = value.trim_matches('"').to_owned();
+            } else if line.starts_with("source = ") {
+                *sourced = true;
+            }
+        }
+    }
+    outside
+}
+
+/// Whether a package is under `dir`, either as cargo reports it or once
+/// symbolic links are resolved.
+fn is_under(package: &Package, reported: &Path, real: &Path) -> bool {
+    package.reported.starts_with(reported) || package.dir.starts_with(real)
+}
+
+/// Every workspace package under `crates/`, at any depth. The layering and
+/// registration checks both start from this list, so a new crate cannot
+/// escape them by being left out of a hand-written list.
 fn workspace_crates() -> Vec<Package> {
-    let crates = canonical(&workspace_root().join("crates"));
-    let found: Vec<Package> = workspace_packages(&workspace_root())
+    let root = workspace_root();
+    let (reported, real) = (root.join("crates"), canonical(&root.join("crates")));
+    let found: Vec<Package> = workspace(&root)
+        .packages
         .into_iter()
-        .filter(|package| package.dir.starts_with(&crates))
+        .filter(|package| is_under(package, &reported, &real))
         .collect();
     assert!(
         found
@@ -189,22 +285,44 @@ fn workspace_crates() -> Vec<Package> {
     found
 }
 
-/// Directories under `dir`, at any depth, that hold a `Cargo.toml`. Build
-/// output and hidden directories are skipped.
-fn manifest_dirs(dir: &Path, found: &mut Vec<PathBuf>) {
+/// Directories under `dir`, at any depth, that hold a `Cargo.toml`, and any
+/// symbolic links, which are reported rather than followed. Only the build
+/// output directory is skipped.
+fn manifest_dirs(dir: &Path, skip: &Path, found: &mut Vec<PathBuf>, links: &mut Vec<PathBuf>) {
     if dir.join("Cargo.toml").is_file() {
         found.push(canonical(dir));
     }
     for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
         let path = entry.expect("directory entry").path();
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
-        if path.is_dir() && name != "target" && !name.starts_with('.') {
-            manifest_dirs(&path, found);
+        let kind = std::fs::symlink_metadata(&path)
+            .unwrap_or_else(|e| panic!("inspect {}: {e}", path.display()))
+            .file_type();
+        if kind.is_symlink() {
+            links.push(path);
+        } else if kind.is_dir() && canonical(&path) != skip {
+            manifest_dirs(&path, skip, found, links);
         }
     }
+}
+
+/// Path dependencies of the given packages that are not the workspace
+/// package of the same name: an excluded or outside package could otherwise
+/// carry a forbidden dependency past the name-based layering check.
+fn foreign_path_dependencies(checked: &[Package], all: &[Package]) -> Vec<String> {
+    let members: BTreeSet<(&str, &Path)> = all
+        .iter()
+        .map(|package| (package.name.as_str(), package.dir.as_path()))
+        .collect();
+    checked
+        .iter()
+        .flat_map(|package| {
+            package
+                .path_deps
+                .iter()
+                .filter(|(name, dir)| !members.contains(&(name.as_str(), dir.as_path())))
+                .map(move |(name, dir)| format!("{} -> {name} at {}", package.name, dir.display()))
+        })
+        .collect()
 }
 
 #[test]
@@ -237,19 +355,78 @@ fn every_workspace_crate_is_registered() {
 }
 
 /// A package directory under `crates/` that is not a workspace member would be
-/// left out of `cargo metadata`, and so of the checks above.
+/// left out of `cargo metadata`, and so of the checks above. A symbolic link
+/// could hide one, so links under `crates/` are refused.
 #[test]
 fn every_manifest_under_crates_is_a_workspace_member() {
+    let root = workspace_root();
     let members: BTreeSet<PathBuf> = workspace_crates()
         .into_iter()
         .map(|package| package.dir)
         .collect();
-    let mut found = Vec::new();
-    manifest_dirs(&workspace_root().join("crates"), &mut found);
+    let (mut found, mut links) = (Vec::new(), Vec::new());
+    manifest_dirs(
+        &root.join("crates"),
+        &workspace(&root).target_dir,
+        &mut found,
+        &mut links,
+    );
+    assert!(links.is_empty(), "symbolic links under crates/: {links:?}");
     let strays: Vec<&PathBuf> = found.iter().filter(|dir| !members.contains(*dir)).collect();
     assert!(
         strays.is_empty(),
         "manifests under crates/ that are not workspace members: {strays:?}"
+    );
+}
+
+/// Every normal path dependency of a crate must be the workspace package of
+/// that name in that directory. The lock-file test below catches the same
+/// packages by every route; this one names the crate that brings one in.
+#[test]
+fn path_dependencies_are_workspace_packages() {
+    let all = workspace(&workspace_root()).packages;
+    let foreign = foreign_path_dependencies(&workspace_crates(), &all);
+    assert!(
+        foreign.is_empty(),
+        "path dependencies on packages outside the workspace: {foreign:?}"
+    );
+}
+
+/// A local path package outside the workspace would be out of reach of the
+/// checks above, whichever dependency kind, package or `[patch]` entry brings
+/// it in, so each one that `Cargo.lock` records must be a workspace member.
+#[test]
+fn every_local_package_is_a_workspace_member() {
+    let root = workspace_root();
+    let outside = local_packages_outside(&root, &workspace(&root).packages);
+    assert!(
+        outside.is_empty(),
+        "local packages in Cargo.lock that are not workspace members: {outside:?}"
+    );
+}
+
+/// Workspace packages belong under `crates/` or `examples/`; one elsewhere
+/// would need no rule.
+#[test]
+fn every_workspace_package_is_under_crates_or_examples() {
+    let root = workspace_root();
+    let places: Vec<(PathBuf, PathBuf)> = ["crates", "examples"]
+        .into_iter()
+        .map(|dir| (root.join(dir), canonical(&root.join(dir))))
+        .collect();
+    let elsewhere: Vec<String> = workspace(&root)
+        .packages
+        .into_iter()
+        .filter(|package| {
+            !places
+                .iter()
+                .any(|(reported, real)| is_under(package, reported, real))
+        })
+        .map(|package| package.name)
+        .collect();
+    assert!(
+        elsewhere.is_empty(),
+        "workspace packages outside crates/ and examples/: {elsewhere:?}"
     );
 }
 
@@ -277,12 +454,26 @@ fn every_rule_names_workspace_crates() {
     }
 }
 
-/// Builds a throwaway workspace whose manifests use every dependency form
-/// cargo accepts, and requires each internal normal dependency to be found,
-/// including in a nested member, while dev and build dependencies are not.
+/// Removes the throwaway workspace when the test ends, even on a panic.
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Builds a throwaway workspace whose manifests use the dependency forms
+/// below, and requires each internal normal dependency to be found, including
+/// in a nested member and on a member without the `neuradix-` prefix, while
+/// dev and build dependencies are not. A path dependency on an excluded
+/// package must be reported as foreign, and the lock file must show it as a
+/// local package outside the workspace.
 #[test]
 fn every_normal_dependency_form_is_read() {
-    let root = std::env::temp_dir().join(format!("neuradix-architecture-{}", std::process::id()));
+    let temp =
+        TempDir(std::env::temp_dir().join(format!("neuradix-architecture-{}", std::process::id())));
+    let root = temp.0.clone();
     let _ = std::fs::remove_dir_all(&root);
     let write = |path: &str, text: &str| {
         let path = root.join(path);
@@ -291,7 +482,15 @@ fn every_normal_dependency_form_is_read() {
     };
     write(
         "Cargo.toml",
-        "[workspace]\nresolver = \"3\"\nmembers = [\"a\", \"deep/nested/b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\", \"i\"]\n",
+        r#"[workspace]
+resolver = "3"
+members = ["a", "deep/nested/b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "u"]
+exclude = ["vendor/shim"]
+
+[workspace.dependencies]
+clock = { path = "j", package = "neuradix-j" }
+neuradix-l = { path = "l" }
+"#,
     );
     let package = |name: &str| {
         format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n")
@@ -305,6 +504,11 @@ fn every_normal_dependency_form_is_read() {
         ("g", "neuradix-g"),
         ("h", "neuradix-h"),
         ("i", "neuradix-i"),
+        ("j", "neuradix-j"),
+        ("k", "neuradix-k"),
+        ("l", "neuradix-l"),
+        ("u", "nrx-util"),
+        ("vendor/shim", "shim"),
     ] {
         write(&format!("{dir}/Cargo.toml"), &package(name));
         write(&format!("{dir}/src/lib.rs"), "");
@@ -316,6 +520,14 @@ fn every_normal_dependency_form_is_read() {
 [dependencies] # internal crates
 "neuradix-b" = { path = "../deep/nested/b" }
 renamed = { package = "neuradix-c", path = "../c" }
+clock = { workspace = true }
+neuradix-k = { path = "../k", optional = true }
+neuradix-l = { workspace = true }
+nrx-util = { path = "../u" }
+shim = { path = "../vendor/shim" }
+
+[features]
+extra = ["dep:neuradix-k"]
 
 [dependencies."neuradix-d"]
 path = "../d"
@@ -337,8 +549,7 @@ neuradix-i = { path = "../i" }
 "#),
     );
     write("a/src/lib.rs", "");
-    let packages = workspace_packages(&root);
-    let _ = std::fs::remove_dir_all(&root);
+    let packages = workspace(&root).packages;
 
     let a = packages
         .iter()
@@ -351,6 +562,10 @@ neuradix-i = { path = "../i" }
         "neuradix-e",
         "neuradix-f",
         "neuradix-g",
+        "neuradix-j",
+        "neuradix-k",
+        "neuradix-l",
+        "nrx-util",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -359,5 +574,30 @@ neuradix-i = { path = "../i" }
     assert!(
         packages.iter().any(|package| package.name == "neuradix-b"),
         "the nested member is listed"
+    );
+    let foreign = foreign_path_dependencies(std::slice::from_ref(a), &packages);
+    assert_eq!(
+        foreign.len(),
+        1,
+        "only the excluded package is foreign: {foreign:?}"
+    );
+    assert!(
+        foreign[0].starts_with("neuradix-a -> shim at "),
+        "{foreign:?}"
+    );
+    let lock = Command::new(env!("CARGO"))
+        .args(["generate-lockfile", "--offline", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .output()
+        .expect("run cargo generate-lockfile");
+    assert!(
+        lock.status.success(),
+        "cargo generate-lockfile failed: {}",
+        String::from_utf8_lossy(&lock.stderr)
+    );
+    assert_eq!(
+        local_packages_outside(&root, &packages),
+        ["shim 0.0.0"],
+        "only the excluded package is local and outside"
     );
 }
