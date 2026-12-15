@@ -196,9 +196,11 @@ binary64 with the intended diagnostic. The harness uses 3,100 bytes of flash and
 See [Gate A implementation evidence](implementation/Gate-A-Embedded-Wire-and-ABI.md).
 
 The workspace's two AVR tests are explicitly ignored by the ordinary test command
-and executed in the separate AVR CI job. Host C++ and Python are CI prerequisites;
-older Python tests still allow local skips; the A05 adversarial/SDK suites require
-Python, and CI requires the interpreter before testing. No physical board, complete simulator,
+and executed in the separate AVR CI job. Host C++ and Python are required: a missing
+or failing interpreter or compiler fails the tests that need it, with no local skip
+(the last one, in the Python `worker` suite, was removed in M02.02), and CI requires
+both before testing. See [Required tools and unavailable checks](implementation/WP-A01-Tool-Prerequisites.md).
+No physical board, complete simulator,
 hard-real-time profile, fleet scale or enterprise HA claim follows from these tests.
 
 ## Findings and closure status
@@ -215,7 +217,8 @@ hard-real-time profile, fleet scale or enterprise HA claim follows from these te
 
 WP-A01 has an integrated source baseline, compiler evidence and a CI-checked
 [merged-state inventory](implementation/WP-A01-Merged-State-Inventory.md) (M02.01). The optional-tool
-audit remains. WP-A02 and WP-A03 are partial; their
+audit is recorded in [Required tools and unavailable checks](implementation/WP-A01-Tool-Prerequisites.md)
+(M02.02); its three follow-ups, M02.02a to M02.02c, remain. WP-A02 and WP-A03 are partial; their
 full acceptance criteria are unchanged. **Gate A remains open.**
 
 ## How to update this register
