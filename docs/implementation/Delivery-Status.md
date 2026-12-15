@@ -161,7 +161,7 @@ No trial can pass against an unfilled threshold. No Manufacturing driver or adap
   maintenance mode they will use to flash.
 - **ACC-16:** no claim of support for any board, rig or adapter.
 
-**Verification.** The final checks ran on the working tree based on `0f00f15`.
+**Verification.** The final checks ran on the working tree based on `9862b53`.
 
 | Check | Method | Result | Reviewer |
 |---|---|---|---|
@@ -172,8 +172,8 @@ No trial can pass against an unfilled threshold. No Manufacturing driver or adap
 | Recorder channel count | Counted the inputs listed in section 2 | PASS, 21 | Self |
 | Review round 1 of `4b0b141` | Two lenses: compliance and measurement; safety, authority and claims | 39 findings: 1 blocker, 24 major, 14 minor. Applied in `2c34312`. The blocker was an unexpected restart after a stop-chain reset. | Automated, not the owner |
 | Review round 2 of `2c34312` | Fix confirmation of round 1, and a fresh regression pass checked against the integrated gate code | Round 1: 31 resolved, 8 partial. New: 1 blocker, 11 major, 17 minor, some overlapping. Applied in `0f00f15`. The blocker was a restart after an RP2040 reboot, because a RAM latch does not survive it. | Automated, not the owner |
-| Review round 3 of `0f00f15` | Fix confirmation of round 2, by a safety and authority lens and a measurement and record lens | Round 2: 29 resolved, 7 partial, 1 unresolved. New: 7 major, 13 minor. One major was this record: the round-2 rows had overwritten the M01.01 table, which is now restored from `2c34312`. The safety majors were a start accepted with the stop chain open, a motor-supply loss outside the chain, and a watchdog paused by a debugger. All checked against the code and applied in this revision. | Automated, not the owner |
-| Review round 4 of this revision | Fix confirmation of round 3 | NOT RUN: in progress | Automated, not the owner |
+| Review round 3 of `0f00f15` | Fix confirmation of round 2, by a safety and authority lens and a measurement and record lens | Round 2: 29 resolved, 7 partial, 1 unresolved. New: 7 major, 13 minor. Two majors, one from each lens, were this record: the round-2 rows had overwritten the M01.01 table, which is now restored from `2c34312`. The safety majors were a start accepted with the stop chain open, a motor-supply loss outside the chain, and a watchdog paused by a debugger. Applied in `9862b53`. | Automated, not the owner |
+| Review round 4 of `9862b53` | Bounded fix confirmation of round 3, reporting only blocker and major findings | Round 3: 21 resolved, 7 partial. M01.01 record confirmed identical to `2c34312`. New: 2 major (Uno cases placed under T8, and safe-state entries on idle ticks and latches not logged). Applied in this revision, with the 7 partials. Not re-reviewed: the owners' review is the next check. | Automated, not the owner |
 | Product-lead review | Not yet requested | NOT RUN | Product lead |
 | Owner approval of the specification | Not yet requested | NOT RUN | Product owner, platform lead, test/control owner and safety approver |
 
@@ -191,14 +191,18 @@ No trial can pass against an unfilled threshold. No Manufacturing driver or adap
 To rerun, the owners answer the unresolved decisions in section 11. M01.02 is then revised once,
 and the answers are recorded in M01.03.
 
-**Follow-up outside this step:** five documents still call the WP-A02.5 reference gateway proposed
-and not merged, although PR #34 merged it. Reconcile them separately:
+**Follow-up outside this step:** nine documents still call the WP-A02.5 reference gateway
+proposed and not merged, although PR #34 merged it. Reconcile them separately:
 
 - `docs/Neuradix_Capability_Status.md`
 - `docs/README.md`
 - `docs/Neuradix_Embedded_Profile_Implementation_Plan_v0.2.md`
 - `docs/Neuradix_Implementation_Plan_v0.4.md`
 - `README.md`
+- `docs/implementation/WP-A02-Reference-Gateway.md`
+- `docs/implementation/Gate-A-Embedded-Wire-and-ABI.md`
+- `docs/implementation/WP-A02-Compact-Channel-Binding.md`
+- `docs/implementation/WP-A02-Legacy-Recording-Migration.md`
 
 ## M01 decision: open inputs
 
