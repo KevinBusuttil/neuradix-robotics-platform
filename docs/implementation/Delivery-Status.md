@@ -27,9 +27,10 @@ Step counts measure how work is organised, not percentage complete.
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
 | M02.01 | WP-A01 · Reconcile what actually merged | Built | Integrated on `main` at `7d360d0` (PR #37) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
 | M02.01a | WP-A01 · Reconcile stale current claims in evidence notes and RFCs | Built | Integrated on `main` at `7d360d0` (PR #39 merged into the PR #37 branch as `77f0f39`) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
-| M02.02 | WP-A01 · Make unavailable checks visible | PARTIAL: follow-up M02.02c open | Integrated on `main` at `96e9e79` (PR #40) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02a |
+| M02.02 | WP-A01 · Make unavailable checks visible | Built, including follow-ups M02.02a to M02.02c | Integrated on `main` at `96e9e79` (PR #40); follow-ups as below | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.03 |
 | M02.02a | WP-A01 · Inventory self-test mutation dropped | Built | Integrated on `main` at `294c916` (PR #41) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02b |
-| M02.02b | WP-A01 · MCU allocator scan | Built | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02c |
+| M02.02b | WP-A01 · MCU allocator scan | Built | Integrated on `main` at `7e2a414` (PR #42) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02c |
+| M02.02c | WP-A01 · Recording-tool checks under optimisation | Built | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.03 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -522,6 +523,7 @@ To rerun, check out the branch and run the commands above.
   Done in M02.02b.
 - **M02.02c · Recording-tool checks under optimisation:** replace the bare `assert` checks in
   the three recording scripts with checks that exit non-zero under `python -O`.
+  Done in M02.02c.
 
 **Follow-ups outside this step:**
 
@@ -655,7 +657,7 @@ removed. The previous script ran as an untracked copy of `294c916`'s
 | Static checks | `bash -n`; ShellCheck 0.11.0 at style level on the fixed and the previous script | No new finding | PASS: syntax clean. The only note on either is SC2012 (info) on the unchanged `ls -t ... \| head -n 1` line. | Self |
 | Rust workspace checks | `cargo fmt`, `clippy`, `test` and `doc` | n/a | NOT RUN locally: no Rust file changed. The *fmt • clippy • test • doc* job of the pull request's CI runs them. | CI |
 | Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken among 62 relative links and anchors in the 4 changed Markdown files; `git diff --check` silent; no match | Self |
-| CI on this branch | Run by the pull request's CI | All five jobs pass; the MCU job passes on all three targets | See the pull request | CI |
+| CI on this branch | PR #42: push run 49632125982 and pull-request run 49632191757 on `52b84ed` | All five jobs pass; the MCU job passes on all three targets | PASS, 5 of 5 jobs in each run; each MCU job printed `no heap allocator references` and `no provisioning symbols` for all three targets, with no blind failure | CI |
 | Automated review | Two automated Claude reviewers, each followed by a verifier that tried to refute its findings. One covered the script, the cases and any remaining silent pass; it ran the cases again and added stand-ins of its own. The other checked every changed documentation statement against the code, Git, CI and the logs. | No blocker or major | Met: 13 reports, 11 distinct, 5 minor and 6 nits, no blocker or major. Minors: "two pipes remain" ignored the script's two pipes that do not run `llvm-nm`; this row's result was a placeholder; the rerun procedure removed the `llvm-tools` component, which the M02.02 brief rules out; the SIGPIPE row did not say that thumbv7em was not run with the system `llvm-nm`; and "the other 7 runs" was unclear. Nits: LLVM 18's `llvm-nm` exits 74 on SIGPIPE rather than being killed; `U` lines, not distinct symbols; crate builds, not crates; the "test file" wording; the empty-listing proof does not show that every object was listed; and a capture killed by an external signal stops the script without naming the check. All were applied except the last two: the first is now described under *Delivered* as a remaining limit, and the second still fails. Both reviewers reproduced the gap, the fix and the controls. Their own stand-ins (a listing on stderr only, a listing followed by SIGPIPE, `-C` failing) passed the previous script or failed it with the wrong message, and stopped the fixed one. The new forms failed in none of their runs. Not re-reviewed after the fixes. | Automated, not the Platform lead |
 | Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
 
@@ -668,10 +670,92 @@ call to the real `rustc`. The script then falls back to the stand-in without bei
 procedure was checked on this tree with the component installed: the failing and the empty
 listings stopped the script, and the pass-through case passed.
 
+## M02.02c · WP-A01 · Recording-tool checks under optimisation
+
+Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, fast-forwarded to `main` at
+`7e2a414` after PR #42 merged. No pull request was open at the start. This step takes the last
+M02.02 follow-up. M02.02 stays open for its independent review, and M01 stays open.
+
+**Problem.** The independent recording-tool scripts in `crates/record/tests/fixtures` checked
+their results with bare `assert` statements. There were 2 in `generate.py`: the pinned package
+versions and the committed fixture bytes. There were 3 in `memory.py`: Linux, the RSS budgets and
+the growth limit. And there were 21 in `verify_export.py`: the reader version, Linux, every record
+of the export, the record structure, offsets and CRCs, the RSS budget, the workload size and the
+growth limit. Python removes `assert` statements under `python -O` or `PYTHONOPTIMIZE`, so with
+either option a violation could report success: each of the eleven violations tried below did.
+The workflow sets neither, so CI was not affected, but a run with either option could print false
+evidence. The exit-status checks of the subprocesses did not depend on `assert`. Nor did the
+reader's CRC validation, but the pinned `mcap` 1.3.1 reader checks a data-section CRC only when
+it is non-zero and never checks the footer's summary CRC; only the removed asserts covered those
+two cases.
+
+**Delivered:**
+
+- `generate.py`, `memory.py` and `verify_export.py`: each defines `require(condition, message)`,
+  which exits with status 1 and prints `<script>: check failed: <message>`. `verify_export.py`
+  also defines `expect(actual, expected, what)`, which reports both values. Every assert is
+  replaced, keeping its condition and its diagnostic. The chained comparisons in
+  `verify_export.py`, for the data-section CRC, the summary CRC and the leading and trailing
+  magic, became two checks each, so the 26 asserts are now 29 checks. The scripts contain no
+  `assert`. The order of the original checks, their inputs and the evidence lines are
+  unchanged. Within the split comparisons, each CRC is now tested for zero before it is
+  compared, and each end of the file is compared with the magic directly; the outcome is the
+  same.
+- The fixtures README says the checks hold under `python -O` and `PYTHONOPTIMIZE`.
+- Updated M02.02c and the recording-tools row in
+  [Required tools and unavailable checks](WP-A01-Tool-Prerequisites.md#follow-ups), Capability
+  Status and the WP-A01 row of the Gate A note. M02.02b is now integrated on `main` at `7e2a414`,
+  and the CI results of its pull request are recorded.
+
+No Rust, cargo-test, workflow or fixture data file changed: the committed hex fixtures and
+`provenance.json` are unchanged.
+
+**Checks traced:** ACC-16, through WP-A01: a required check cannot pass because an interpreter
+option removed it. The WP-A06 independent MCAP evidence (fixture regeneration, bounded import
+memory, independent export verification and writer memory) keeps its meaning, because the checked
+conditions are unchanged. No other traced check is affected.
+
+**Verification.** Checks ran on the working tree based on `7e2a414`, on Linux. `generate.py` and
+`verify_export.py` ran in a Python 3.13.18 virtual environment with the pinned `mcap` 1.3.1,
+`lz4` 4.4.4 and `zstandard` 0.23.0, as in CI; pyflakes 4.1.0, used for the static check, was
+added to it. `memory.py` ran on Python 3.14.6, because the runner's `python3` is 3.14, and on
+3.13.18. Python 3.12.3, the README's alternative, was also used for all three scripts. The runs used
+GNU time at `/usr/bin/time` and the debug `mcap_import_memory` and `mcap_export` examples. The
+previous scripts were copies of `7e2a414`'s. Every violation was made outside the tree:
+
+- a scratch copy of the fixtures directory with one hex digit of `chunked.mcap.hex` changed;
+- a second virtual environment with `mcap` 1.3.0;
+- stand-in importers and exporters;
+- a wrapper that sets `sys.platform` to `darwin` before running a script.
+
+No tracked file was edited for a test.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #42 | Actions API, run 49633763096 on `7e2a414` (push to `main`) | All jobs pass | PASS, all five jobs; the MCU job passed all three targets, and the inventory job rejected 30 of 30 | Self |
+| Baseline | Previous scripts on the real inputs: `generate.py --check --memory`; `memory.py` on Python 3.13, 3.14 and 3.12; `verify_export.py` | Pass | PASS, exit 0 in each run, with the evidence lines | Self |
+| Gap reproduced | Previous scripts, eleven violations, each run normally, with `-O` and with `PYTHONOPTIMIZE=1`: a changed fixture byte; `mcap` 1.3.0, for `generate.py` and for `verify_export.py`; an importer holding 80 MiB; an importer growing from 4 to 40 MiB; `sys.platform` reported as `darwin`, for `memory.py` and for `verify_export.py`; an exporter writing a valid MCAP from the Python writer; an exporter holding 80 MiB in its workload runs; an exporter whose file has one bit of the footer's summary CRC flipped; an exporter whose file has its data-section CRC set to zero | Fail every time | Gap confirmed. Each normal run failed with `AssertionError`, and each of the 22 optimised runs exited 0. With the 80 MiB importer, `memory.py` printed `MCAP_MEMORY_EVIDENCE` with a peak of about 92,800 KiB against its 64 MiB budget. In each of the six `verify_export.py` violations, including the Python writer's file and both CRC cases, it printed `INDEPENDENT_EXPORT_EVIDENCE=mcap-python-1.3.1 exact semantic/structure/CRC agreement`. | Self |
+| Fix | The same 33 runs on the fixed scripts | Fail every time, naming the check | PASS: exit 1 in all 33 runs, each naming its check. With `-O`, for example: `generate.py: check failed: chunked.mcap.hex differs from the regenerated output`; `memory.py: check failed: stream 8 MiB: peak RSS 92856 KiB exceeds the 64 MiB budget`; `verify_export.py: check failed: header: expected ('neuradix-export-evidence', 'neuradix-record/0.0.1'), found ('independent-fixture', 'python mcap 1.3.1')`; `verify_export.py: check failed: summary CRC: expected 3866102549, found 3866102548`; and `verify_export.py: check failed: data section CRC: expected 4180868090, found 0` | Self |
+| Every check holds under `-O` | Mutation sweep: one mutant per check with its condition forced false (for `expect`, an expected value that nothing equals), run on the real inputs | Previous: each mutant fails normally and passes under `-O`. Fixed: each fails under `-O`. | PASS. Previous: 26 of 26 failed normally with `AssertionError` and exited 0 under `-O`. Fixed: 29 of 29 exited 1 under `-O` with `check failed`. | Self |
+| CRC control | An exporter whose fixture file has one payload byte changed, so that its data CRC is wrong, on both scripts, normally, with `-O` and with `PYTHONOPTIMIZE=1` | Fail every time | PASS: exit 1 in all 6 runs with the reader's `CRCValidationError`, before and after the fix. The reader catches this case; it does not catch the two CRC violations above. | Self |
+| Working prerequisite | Fixed scripts on the real inputs, each output saved with its exit status: `generate.py --check` and `verify_export.py` in the 3.13 and the 3.12 environments, normally and with `-O`; `memory.py` on Python 3.14, 3.13 and 3.12, normally and with `-O`; with `PYTHONOPTIMIZE=1`, the three scripts as in CI; and `generate.py --check --memory`, which made the memory workloads | Pass | PASS, exit 0 in all 18 runs; the committed fixtures match, and the evidence lines are printed | Self |
+| No assert left; syntax | `ast` count of `assert` statements; compiling the three files on Python 3.11, 3.12, 3.13 and 3.14; pyflakes 4.1.0 | None left; compiles; clean | PASS: 2, 3 and 21 before, 0 after; all three compile on all four versions; pyflakes reports nothing for the previous or the fixed scripts | Self |
+| Rust workspace checks | `cargo fmt`, `clippy`, `test` and `doc` | n/a | NOT RUN locally: no Rust file changed. The *fmt • clippy • test • doc* job of the pull request's CI runs them, with the three scripts. | CI |
+| Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken among 65 relative links and anchors in the 5 changed Markdown files; `git diff --check` silent; no match | Self |
+| CI on this branch | Run by the pull request's CI | All five jobs pass, including the three scripts | See the pull request | CI |
+| Automated review | Two automated Claude reviewers, each followed by a verifier that tried to refute its findings. One covered the three scripts, the cases and anything left that `-O` could remove; it ran the cases again and added stand-ins of its own. The other checked every changed documentation statement against the code, Git, CI and the logs. | No blocker or major | Met: 14 reports, 13 distinct; 4 minor and 8 nits confirmed, 1 refuted; no blocker or major. Minors: the scratch harness wrote the process environment into its logs; the CRC caveat above was missing, because the reader skips a zero data-section CRC and never checks the summary CRC; the `main` CI row cited the branch's push run; and "every violation reported success" overclaimed. Nits: the order inside the split CRC checks; the `generate.py` message also covers `provenance.json` and the comparison is on text; two confusable statistics labels; no saved logs for some 3.12 runs; an elided quoted message; "optional-tool follow-ups" in the Gate A note; "Built, with follow-ups"; and a count sentence in the WP-A01 note. All were applied. The affected logs were deleted, never left the scratch directory, and the harness was fixed; the two CRC cases became violations; the message and label changes were run through every case and the mutation sweep again. The refuted report said pyflakes was in the environment during the earlier runs; it was installed after them, but it is there for this revision's runs, as stated above. Both reviewers reproduced the gap and the fix and found nothing left in the scripts that `-O` or `PYTHONOPTIMIZE` changes. Not re-reviewed after the fixes. | Automated, not the Platform lead |
+| Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
+
+**Missing evidence:** an independent Platform-lead review of M02.02 and its follow-ups. To rerun,
+check out the branch, create the pinned 3.13 environment from `requirements.txt`, build the two
+examples and run the three scripts as in CI, with and without `-O`. For the violations, make the
+inputs listed above outside the tree.
+
 ## Next step
 
-**M02.02c · WP-A01 · Recording-tool checks under optimisation**: replace the bare `assert` checks
-in `generate.py`, `verify_export.py` and `memory.py` under `crates/record/tests/fixtures` with
-explicit checks that exit non-zero, and show a violation passing under `python -O` before the fix
-and failing after it. M02.02 closes when M02.02c is done and its independent review is complete.
-Then **M02.03 · WP-A02 · Finish the wire decision**.
+M02.02 is built with all its follow-ups. It closes when the independent Platform-lead review of
+M02.01 and M02.02 is complete; then reconcile the notes that still call the optional-tool audit
+open or partial (listed under M02.02). The next step is **M02.03 · WP-A02 · Finish the wire
+decision**: draft or reconcile RFC-0024 across contracts, embedded codegen and transport, the
+gateway and legacy migration, add the missing conformance fixtures, and record who can adopt the
+RFC.

@@ -4,6 +4,8 @@
 in `requirements.txt`: mcap 1.3.1, lz4 4.4.4 and zstandard 0.23.0. No Neuradix
 writer is involved. Hex files encode exact binary MCAP bytes; `provenance.json`
 records their SHA-256 hashes. Regeneration is checked byte-for-byte in CI.
+`generate.py`, `memory.py` and `verify_export.py` use no `assert`: each check exits
+non-zero and names what failed, also under `python -O` or `PYTHONOPTIMIZE`.
 
 Create the venv with Python 3.13, which CI pins, or 3.12. The pinned lz4 4.4.4 cannot be
 imported on Python 3.14, so `generate.py` would fail there with
