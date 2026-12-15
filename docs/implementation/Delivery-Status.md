@@ -386,8 +386,9 @@ source changed.
 PR #37 must merge first, or this branch must be retargeted. To rerun, check out the branch with
 its full history and run the commands above.
 
-**Still open from the M02.01 follow-ups:** the ADR path in `rust-toolchain.toml`, the exit-code
-doc comment in `crates/cli/src/exit.rs`, and the 32 superseded figure links.
+**Still open from the M02.01 follow-ups:** the ADR path in `rust-toolchain.toml` and the
+exit-code doc comment in `crates/cli/src/exit.rs`, both in review in PR #38 (draft, separate
+branch, no shared files), and the 32 superseded figure links.
 
 ## Next step
 
