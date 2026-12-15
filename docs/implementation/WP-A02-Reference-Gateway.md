@@ -1,8 +1,13 @@
 # WP-A02.5: Reference gateway for verified compact channels
 
-**Status:** proposed for review, not merged. Built on `main` at
-[`981e750`](https://github.com/KevinBusuttil/neuradix-robotics-platform/commit/981e7509efa1bc2801aaef5d125fdda914bdc422),
-which integrates PR #33 (WP-A02.4).
+**Status:** integrated through [PR #34](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/34), merge
+[`ffa6510`](https://github.com/KevinBusuttil/neuradix-robotics-platform/commit/ffa65108151593bfe2c9cc718f21d2727de8b32e)
+on 29 September 2026 (head `b0daf65`, merged with an identical tree). Built on
+`main` at [`981e750`](https://github.com/KevinBusuttil/neuradix-robotics-platform/commit/981e7509efa1bc2801aaef5d125fdda914bdc422),
+which integrates PR #33 (WP-A02.4). CI passed on the head
+([PR run 36574992311](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/36574992311),
+[push run 36574933392](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/36574933392)) and after the merge
+([main run 36576646285](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/36576646285)).
 
 This is host evidence only. It runs a simulated producer in the same process.
 It does not execute on a board, open a serial port, establish a link session
@@ -125,8 +130,8 @@ a `'static` name and host configuration would have to leak it.
 ## Running the example
 
 ```sh
-cargo run -p neuradix-gateway --example reference_gateway
-cargo run -p neuradix-gateway --example reference_gateway -- crates/gateway/fixtures/foreign-manifest.json   # exit 2
+cargo run --locked -p neuradix-gateway --example reference_gateway
+cargo run --locked -p neuradix-gateway --example reference_gateway -- crates/gateway/fixtures/foreign-manifest.json   # exit 2
 ```
 
 The run checks its own counts and exits 1 on any unexpected outcome. It
@@ -217,7 +222,7 @@ any traffic. At runtime it refuses unknown, reserved, wrong-length,
 wrong-manifest and undecodable frames without calling a handler. It also
 reports the full digest with sourced identities.
 
-WP-A02 stays **open** until this is reviewed and merged, and until RFC-0024
+This increment merged in PR #34 (`ffa6510`). WP-A02 stays **open** until RFC-0024
 records the compact-ID, collision and migration rules normatively. Session
 binding stays in WP-B06: full manifest exchange, authentication, reconnect and
 reboot, replay and duplicate handling. The NRX-EMB-005 board-reported identity

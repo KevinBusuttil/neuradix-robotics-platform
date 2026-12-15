@@ -214,13 +214,13 @@ customers.
 ## 10. Independent work
 
 **M02.01 · WP-A01 · Reconcile what actually merged** is independently actionable. It needs only
-the repository, its pull requests and CI, and no customer input. It also covers the nine
-documents that still describe the merged WP-A02.5 gateway as not merged; the
-[delivery status](../implementation/Delivery-Status.md) lists them.
+the repository, its pull requests and CI, and no customer input. It also covered the nine
+documents that described the merged WP-A02.5 gateway as not merged; the
+[delivery status](../implementation/Delivery-Status.md) lists them, and M02.01 reconciled them.
 
-M02.01 can start now, on its own branch from `main`. `main` CI fails until PR #36's interpreter
-pin merges. Record that failure rather than wait, or stack the branch on PR #36 if a green run is
-needed.
+When this record was written, `main` CI failed until PR #36's interpreter pin merged. PR #36 merged
+as `41bc653` on 15 December 2026, main CI 49534770143 passed on it, and M02.01 started from that
+revision.
 
 The traced M01 checks are unchanged by this record. Under ACC-16, it claims no supported product,
 rig or customer.

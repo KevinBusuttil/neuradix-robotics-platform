@@ -21,10 +21,11 @@ Step counts measure how work is organised, not percentage complete.
 
 | ID | Step | Implementation | Integration | Acceptance | Owner | Next |
 |---|---|---|---|---|---|---|
-| M01.01 | Draft an offer someone can evaluate | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: product-lead review and customer interviews | Product lead, to be named | M01.02 |
-| M01.02 | Specify one measurable reference system | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: owner selection and approvals | Platform lead and test/control owner, to be named; product owner confirms | M01.03 |
-| M01.03 | Review the opportunity and start the evidence register | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: MI-1 to MI-8, and product-lead and product-owner review | Product owner, to be named | M02.01 |
+| M01.01 | Draft an offer someone can evaluate | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: product-lead review and customer interviews | Product lead, to be named | M01.02 |
+| M01.02 | Specify one measurable reference system | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: owner selection and approvals | Platform lead and test/control owner, to be named; product owner confirms | M01.03 |
+| M01.03 | Review the opportunity and start the evidence register | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: MI-1 to MI-8, and product-lead and product-owner review | Product owner, to be named | M02.01 |
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
+| M02.01 | WP-A01 · Reconcile what actually merged | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -193,7 +194,7 @@ To rerun, the owners answer the unresolved decisions in section 11. M01.02 is th
 and the answers are recorded in M01.03.
 
 **Follow-up outside this step:** nine documents still call the WP-A02.5 reference gateway
-proposed and not merged, although PR #34 merged it. Reconcile them separately:
+proposed and not merged, although PR #34 merged it. Reconcile them separately (done in M02.01):
 
 - `docs/Neuradix_Capability_Status.md`
 - `docs/README.md`
@@ -239,7 +240,68 @@ product owner (MI-1). The product owner then confirms the other inputs, supplied
 record lists, runs discovery round 1 and sets the fee basis privately. Section 1 of the record says
 what each arrival changes.
 
+## M02.01 · WP-A01 · Reconcile what actually merged
+
+Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, restarted from `main` at
+`41bc653` after PR #36 merged. No pull request was open at the start. M01 stays open.
+
+**Delivered:**
+
+- [WP-A01 merged-state inventory](WP-A01-Merged-State-Inventory.md): 33 active claims, each with
+  its merge commit, paths, example, cargo test targets, evidence document, post-merge `main` CI
+  run and evidence class. It also holds the merged-PR ledger, the six development increments, the
+  workspace counts, and the pending items that no row establishes.
+- `tools/ci/check_claim_inventory.py` and the CI job *Merged-state claim inventory*. The job checks
+  every row against the repository with the full history, and a self-test requires ten mutations
+  to be rejected, each for its own reason.
+- Reconciled current claims in `README.md`, `docs/README.md`, Capability Status, Plan v0.4, the
+  embedded plan, the CLI specification and the four WP-A02 and Gate A notes. The nine documents
+  listed under M01.02 no longer call WP-A02.5 proposed. Dated history was kept and, where needed,
+  pinned to its revision. One sentence each in the M01 reference-system specification and in
+  section 10 of the M01 decision record stated what this step changed, so both now say what
+  happened. Neither edit changes the M01 decision.
+
+Runtime behaviour is unchanged: no Rust source changed.
+
+**Checks traced:** ACC-16, through WP-A01 (a maintainer can map each claim to a commit, example
+and test result). No other traced check is affected.
+
+**Verification.** Checks ran on the working tree based on `41bc653`, on Linux with Rust 1.94.1
+and Python 3.13.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #36 | Actions API, run 49534770143 on `41bc653` | All jobs pass | PASS, all four jobs | Self |
+| Workspace manifest | `cargo metadata --locked --no-deps --format-version 1` | 17 crates, 4 runnable examples, 1 harness, as at `af4e59f` | PASS, exit 0; 22 packages, 17, 4 and 1; members unchanged since `af4e59f` | Self |
+| Gateway example | `cargo run --locked -p neuradix-gateway --example reference_gateway` | Exit 0; telemetry only, simulated producer | PASS, exit 0; banner `host simulation: no board, no link session`; 5 delivered, 8 rejected; `result: all outcomes as expected` | Self |
+| Gateway refusal and tests | The same example with `foreign-manifest.json`; `cargo test --locked -p neuradix-gateway` | Exit 2; tests pass | PASS, exit 2; 24 passed | Self |
+| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | PASS, every mutation rejected for its reason | PASS: 33 rows, 128 paths, 25 examples, 85 tests, 33 merge commits, 33 documents; 10 of 10 mutations rejected | Self |
+| Inventory check, shallow clone | The same check in a `--depth 1` clone | FAIL, not skip | FAIL as expected: each commit reported as not in this clone | Self |
+| Cited CI runs | Actions API for every run that the inventory and the changed lines cite | Each exists, passed, and ran on the revision the text names | PASS, 29 runs: 25 push runs on `main` for their merge commits and 4 runs on reviewed heads, which the text names as such | Self |
+| PR ledger | GitHub API for PRs #1 to #36, with `git log --first-parent` | Every merge commit matches | PASS; PR #6 merged into the development branch and reached `main` through PR #7 | Self |
+| Whitespace | `git diff --check` | No output | PASS | Self |
+| Links and anchors | Scripted check of relative targets and heading anchors in every tracked Markdown file | No new broken link | PASS for every touched file. 32 broken links already exist in the superseded Plan v0.1 and Specification v0.4 and v0.5 (missing figures); the count is the same before and after. | Self |
+| Privacy | Search of the diff for currency symbols, emails, names and URLs other than this repository's | None | PASS | Self |
+| Rust formatting, Clippy, tests and docs | Not run locally: no Rust source changed. CI runs them on the pull request. | n/a | NOT RUN | n/a |
+| Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
+
+**Missing evidence:** an independent Platform-lead review of the inventory rows and the
+reconciled text. To rerun, check out the branch with its full history and run the commands above.
+
+**Follow-ups outside this step**, found by the audit but not in M02.01's named documents:
+
+- Stale current claims in other evidence documents: the WP-A04.1 to A04.4, A05, A06 and A08
+  notes under `docs/implementation/`, eight RFCs under `docs/rfcs/` and the Manufacturing note.
+  The WP-A04.4 note, for example, still lists A02 transport binding as remaining work.
+- `rust-toolchain.toml` cites `docs/decisions/ADR-0001-toolchain-pin.md`; the file is
+  `ADR-0001-toolchain-and-edition.md`.
+- The `crates/cli/src/exit.rs` doc comment says the CLI uses exit codes 0 to 3; `channel` and
+  `record migrate` return 4, and `graph validate` documents 10.
+- 32 missing figure and document links in the superseded Plan v0.1 and Specification v0.4 and
+  v0.5.
+
 ## Next step
 
-**M02.01 · WP-A01 · Reconcile what actually merged**, independently actionable; see
-[section 10 of the decision record](../product/M01-Decision-Record.md#10-independent-work).
+**M02.02 · WP-A01 · Make unavailable checks visible**, the remaining WP-A01 acceptance: required
+Python, C++, AVR, MCU and recording-tool checks must report executed, failed or unavailable, and
+must never pass silently.

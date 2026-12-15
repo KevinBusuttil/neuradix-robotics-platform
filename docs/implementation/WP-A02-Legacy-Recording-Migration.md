@@ -199,8 +199,9 @@ Evidence:
 1. Channel-manifest emission and verification tooling: integrated in
    [WP-A02.4](WP-A02-Compact-Channel-Binding.md#channel-manifest-tooling-wp-a024)
    (PR #33).
-2. Gateway integration of the compact-channel table: proposed in
-   [WP-A02.5](WP-A02-Reference-Gateway.md) (not merged).
+2. Gateway integration of the compact-channel table: integrated in
+   [WP-A02.5](WP-A02-Reference-Gateway.md) (PR #34) as a telemetry-only host
+   reference with a simulated producer.
 3. RFC-0024, recording the compact-ID, collision and migration rules
    normatively.
 4. Link session binding (full manifest digest exchange, reconnect and reboot)

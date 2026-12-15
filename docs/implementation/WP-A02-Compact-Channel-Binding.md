@@ -37,7 +37,9 @@ ID. It left three WP-A02 items open:
 - existing-recording migration.
 
 This increment closes the first two for the serial envelope path. Recording
-migration is still open (see [Remaining work](#remaining-work)).
+migration was then still open; it is now integrated in
+[WP-A02.2](WP-A02-Legacy-Recording-Migration.md) (PR #31) and WP-A02.3 (PR #32)
+(see [Remaining work](#remaining-work)).
 
 ## Design
 
@@ -137,8 +139,9 @@ as they were. Existing codec goldens and wire IDs are unchanged.
   exchange, together with reconnect, reboot and replay handling, belongs to
   WP-B06, and the reserved compact ID 0 is kept free for it.
 - **The A04.2 command payload is unchanged.** It is versioned and exact-length,
-  and `open` rejects it by magic. Placing commands on a compact channel is left
-  to the gateway integration that consumes this table.
+  and `open` rejects it by magic. Placing commands on a compact channel remains
+  open: the reference gateway that consumes this table
+  ([WP-A02.5](WP-A02-Reference-Gateway.md), PR #34) is telemetry only.
 
 ## Evidence
 
@@ -150,8 +153,9 @@ as they were. Existing codec goldens and wire IDs are unchanged.
 | `crates/embedded-codegen/tests/golden.rs` | The generated board table matches `tests/golden/channel_table.rs`; the existing projection goldens are unchanged. |
 | `tools/ci/mcu_actuator.sh` | Builds `neuradix-embedded-transport` in release for thumbv6m, thumbv7em and riscv32imc. It includes the transport and `sha2` in the allocator-symbol scan, and (correction) fails if `channel::manifest_digest` is missing from the transport objects. On thumbv6m that function is 1,748 bytes. Neither crate has `alloc`. |
 
-CI runs the three suites in a named step, "Compact channel binding
-regressions", as well as in the workspace test step.
+CI runs the three suites in a named step, now "Compact channel binding
+regressions and manifest tooling" (renamed when PR #33 added the CLI channel
+and publication tests), as well as in the workspace test step.
 
 Local validation of the correction, all passing:
 - `cargo fmt --all -- --check`
@@ -273,10 +277,11 @@ WP-A02 is **not complete**:
    [WP-A02.4](#channel-manifest-tooling-wp-a024) (PR #33). Deriving the
    binding specification from a deployment graph, including compact-ID
    allocation, is not included.
-3. **Gateway integration.** A reference gateway that verifies the complete
-   mapping before traffic, routes framed bytes to generated decoders and
-   typed handlers, and reports the manifest digest with sourced identities is
-   proposed in [WP-A02.5](WP-A02-Reference-Gateway.md) (not merged).
+3. **Gateway integration: done (host reference).** A reference gateway that
+   verifies the complete mapping before traffic, routes framed bytes to
+   generated decoders and typed handlers, and reports the manifest digest with
+   sourced identities is integrated in [WP-A02.5](WP-A02-Reference-Gateway.md)
+   (PR #34). It is telemetry only and runs with a simulated producer.
    Board-reported identity for NRX-EMB-005 still needs WP-B06 sessions and
    board execution.
 4. **Session binding** (full digest exchange, reconnect and reboot), in WP-B06.
