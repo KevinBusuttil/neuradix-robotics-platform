@@ -34,14 +34,14 @@ PR #7 integrated these RFCs and their prototype implementations into main. Their
 | RFC | Proposed subject | Must decide before |
 |---|---|---|
 | 0023 | Unified System Model and Project Compiler | B01/B02: model versions, lock identity, target placement and diagnostics |
-| 0024 | Target ABI, Wire Layout and Cross-Device Conformance | A02/A03: precision, ordered codecs, compact IDs and migration |
+| 0024 | [Target ABI, Wire Layout and Cross-Device Conformance](rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) | A02/A03: precision, ordered codecs, compact IDs and migration |
 | 0025 | Native Simulation and Studio Service Boundaries | C01/C02/C03: Gazebo-independent backend selection and dependency boundary, reference scope and predeclared qualification thresholds, stepping/reset, device binding, import fidelity, shared UI/CLI API; Milestones 5–7 and NRX-SIM-005/006 |
 | 0026 | Durable Runs, Workers and Artifact Identity | D01/D02: leases, retry/cancel, duplicate completion, partial results and retention |
 | 0027 | Site Independence and Enterprise Operations | D03/D04/F01: discovery, freshness, access/quotas, backup and HA evidence |
 
-The [Gate A implementation note](implementation/Gate-A-Embedded-Wire-and-ABI.md) records the implemented scalar v2 wire/ABI decision, compatibility rules and evidence for part of 0024. A complete RFC covering transport binding, compact IDs and migration remains open.
+The [Gate A implementation note](implementation/Gate-A-Embedded-Wire-and-ABI.md) records the implemented scalar v2 wire/ABI decision, compatibility rules and evidence for part of 0024. [RFC-0024](rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) drafts the decision, covering transport binding, compact IDs and migration, with status Proposed (M02.03) and ten open questions. It can be adopted only through design review, never by its author.
 
-Reserved slots are backlog entries; their RFC files do not yet exist. Each implementation package must submit the needed decision text and alternatives before stabilising its public contract.
+Reserved slots are backlog entries. Apart from 0024, drafted as Proposed in M02.03, their RFC files do not yet exist. Each implementation package must submit the needed decision text and alternatives before stabilising its public contract.
 
 ## Reserved later-profile identifiers
 

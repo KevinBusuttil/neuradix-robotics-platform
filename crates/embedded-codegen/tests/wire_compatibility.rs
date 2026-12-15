@@ -154,8 +154,9 @@ int main() {{
   assert(out.c_signed32 == INT32_MIN && out.d_signed64 == INT64_MIN);
   assert(out.encode(buf, sizeof(buf)) == sizeof(buf));
   assert(memcmp(buf, expected, sizeof(buf)) == 0);
-  // Preserve infinity and a NaN payload at the byte level.
-  const uint32_t patterns[] = {{0x7f800000u, 0xff800000u, 0x7fc01234u, 1u}};
+  // Preserve infinities, quiet and signalling NaN payloads and a subnormal
+  // at the byte level.
+  const uint32_t patterns[] = {{0x7f800000u, 0xff800000u, 0x7fc01234u, 0x7f800001u, 0xffa00000u, 1u}};
   for (uint32_t bits : patterns) {{
     memcpy(buf, expected, sizeof(buf));
     for (size_t k=0; k<4; ++k) buf[1+k] = (uint8_t)(bits >> (8*k));
@@ -188,7 +189,8 @@ fn main() {{
     buf[0] = 255;
     assert!(T::decode(&buf, T::WIRE_ID).is_none());
     assert!(T::decode(&expected, T::SCHEMA_ID).is_none());
-    for bits in [0x7f800000u32, 0xff800000, 0x7fc01234, 1] {{
+    // Infinities, quiet and signalling NaN payloads, and a subnormal.
+    for bits in [0x7f800000u32, 0xff800000, 0x7fc01234, 0x7f800001, 0xffa00000, 1] {{
         buf = expected;
         buf[1..5].copy_from_slice(&bits.to_le_bytes());
         let decoded = T::decode(&buf, T::WIRE_ID).unwrap();

@@ -25,23 +25,23 @@ fn b(compact_id: u16, wire_id: &'static str, wire_len: u16) -> ChannelBinding {
     }
 }
 
+/// The host manifest entry for a board binding.
+fn entry(b: &ChannelBinding) -> ChannelEntry {
+    ChannelEntry {
+        compact_id: b.compact_id,
+        name: b.name.into(),
+        codec_id: b.codec_id.into(),
+        schema_id: b.schema_id.into(),
+        wire_id: b.wire_id.into(),
+        wire_len: b.wire_len.into(),
+    }
+}
+
 /// The host implementation's digest for the same entries.
 fn host_digest(bindings: &[ChannelBinding]) -> [u8; 32] {
-    ChannelManifest::new(
-        bindings
-            .iter()
-            .map(|b| ChannelEntry {
-                compact_id: b.compact_id,
-                name: b.name.into(),
-                codec_id: b.codec_id.into(),
-                schema_id: b.schema_id.into(),
-                wire_id: b.wire_id.into(),
-                wire_len: b.wire_len.into(),
-            })
-            .collect(),
-    )
-    .unwrap()
-    .digest_bytes()
+    ChannelManifest::new(bindings.iter().map(entry).collect())
+        .unwrap()
+        .digest_bytes()
 }
 
 fn bindings() -> [ChannelBinding; 3] {
@@ -307,5 +307,82 @@ fn t5_seal_checks_binding_and_buffer() {
     assert_eq!(
         other.open(&out[..12]).unwrap_err(),
         EnvelopeError::ManifestMismatch
+    );
+}
+
+/// RFC-0024 conformance: the host manifest (`neuradix-contracts`) and the
+/// board table are two implementations of one rule set. Their shared
+/// constants agree, they accept the same limits, refuse one past each limit,
+/// and both refuse a non-adjacent duplicate compact ID. The board reports
+/// that duplicate as an order break, the host as a collision: the rejection
+/// is normative, the error variant is not.
+#[test]
+fn t7_host_manifest_and_board_table_enforce_the_same_rules() {
+    use neuradix_contracts::channel as host;
+    use neuradix_contracts::{ChannelManifestError, layout};
+    use neuradix_embedded_transport::channel::{CHANNEL_MANIFEST_VERSION, WIRE_ID_LEN};
+
+    assert_eq!(CODEC_ID, layout::CODEC_ID);
+    assert_eq!(CHANNEL_MANIFEST_VERSION, host::CHANNEL_MANIFEST_VERSION);
+    assert_eq!(RESERVED_COMPACT_ID, host::RESERVED_COMPACT_ID);
+    assert_eq!(MAX_CHANNEL_NAME_LEN, host::MAX_CHANNEL_NAME_LEN);
+    assert_eq!(
+        host::MAX_CHANNEL_WIRE_LEN,
+        usize::from(u16::MAX) - ENVELOPE_HEADER
+    );
+    assert_eq!(WIRE_ID_LEN, DEPTH.len());
+
+    // The largest body and the longest name: both accept.
+    let max_len = u16::try_from(host::MAX_CHANNEL_WIRE_LEN).unwrap();
+    let mut edge = b(7, DEPTH, max_len);
+    edge.name = Box::leak("n".repeat(MAX_CHANNEL_NAME_LEN).into_boxed_str());
+    let edge_digest = host_digest(&[edge]);
+    assert!(ChannelTable::<4>::new(edge_digest, &[edge]).is_ok());
+
+    // One past either limit: both refuse.
+    let mut long_body = edge;
+    long_body.wire_len = max_len + 1;
+    let mut long_name = edge;
+    long_name.name = Box::leak("n".repeat(MAX_CHANNEL_NAME_LEN + 1).into_boxed_str());
+    for (bad, hosted, board) in [
+        (
+            long_body,
+            ChannelManifestError::InvalidWireLen {
+                name: edge.name.into(),
+                wire_len: host::MAX_CHANNEL_WIRE_LEN + 1,
+            },
+            BindError::InvalidWireLen { compact_id: 7 },
+        ),
+        (
+            long_name,
+            ChannelManifestError::InvalidName(long_name.name.into()),
+            BindError::InvalidName { compact_id: 7 },
+        ),
+    ] {
+        assert_eq!(
+            ChannelManifest::new(vec![entry(&bad)]).map(|_| ()),
+            Err(hosted)
+        );
+        assert_eq!(
+            ChannelTable::<4>::new(ANY_DIGEST, &[bad]).map(|_| ()),
+            Err(board)
+        );
+    }
+
+    // Compact ID 1 bound twice, not adjacently: [1, 2, 1].
+    let mut again = b(1, OTHER, 4);
+    again.name = "ch1-again";
+    let split = [b(1, DEPTH, 16), b(2, OTHER, 16), again];
+    assert_eq!(
+        ChannelManifest::new(split.iter().map(entry).collect()).map(|_| ()),
+        Err(ChannelManifestError::CompactIdCollision {
+            compact_id: 1,
+            first: "ch1".into(),
+            second: "ch1-again".into(),
+        })
+    );
+    assert_eq!(
+        ChannelTable::<4>::new(manifest_digest(&split), &split).map(|_| ()),
+        Err(BindError::Unordered { compact_id: 1 })
     );
 }

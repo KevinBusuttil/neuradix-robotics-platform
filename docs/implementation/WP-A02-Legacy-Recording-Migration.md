@@ -203,7 +203,8 @@ Evidence:
    [WP-A02.5](WP-A02-Reference-Gateway.md) (PR #34) as a telemetry-only host
    reference with a simulated producer.
 3. RFC-0024, recording the compact-ID, collision and migration rules
-   normatively.
+   normatively: [drafted as Proposed](../rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) in M02.03.
+   Adoption through design review is outstanding.
 4. Link session binding (full manifest digest exchange, reconnect and reboot)
    in WP-B06.
 

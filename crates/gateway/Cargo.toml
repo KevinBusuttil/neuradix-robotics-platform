@@ -19,6 +19,8 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 neuradix-embedded-codegen = { workspace = true }
+# Replays the authentic c8aa467 legacy recording through the gateway.
+neuradix-record = { workspace = true }
 
 [[example]]
 name = "reference_gateway"

@@ -78,19 +78,26 @@ jobs:
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-contracts --test channel_manifest
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-embedded-transport --test channel
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-embedded-codegen --test channel_binding --test golden
+          timeout --signal=TERM --kill-after=5s 90s cargo test --locked -p neuradix-embedded-codegen --test wire_compatibility --test cross_language
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test channel
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --bin neuradix publish
 
       # The example checks its own outcomes (exit 1 on any unexpected result).
       # A self-consistent manifest that disagrees with the expected routes must
-      # be refused before any traffic (exit 2).
+      # be refused before any traffic: exit 2, the contract error on stderr and
+      # nothing on stdout but the banner.
       - name: Reference gateway regressions and example
         run: |
           timeout --signal=TERM --kill-after=5s 90s cargo test --locked -p neuradix-gateway
           timeout --signal=TERM --kill-after=5s 60s cargo run --locked -p neuradix-gateway --example reference_gateway
+          out="$RUNNER_TEMP/foreign-gateway.out"
+          err="$RUNNER_TEMP/foreign-gateway.err"
           code=0
-          timeout --signal=TERM --kill-after=5s 60s cargo run --locked -p neuradix-gateway --example reference_gateway -- crates/gateway/fixtures/foreign-manifest.json || code=$?
+          timeout --signal=TERM --kill-after=5s 60s cargo run -q --locked -p neuradix-gateway --example reference_gateway -- crates/gateway/fixtures/foreign-manifest.json >"$out" 2>"$err" || code=$?
+          cat "$out" "$err"
           test "$code" -eq 2
+          test "$(cat "$out")" = "Neuradix reference gateway (host simulation: no board, no link session)"
+          test "$(tail -n 1 "$err")" = 'error: gateway not started, no traffic processed: compact ID 1 (`vehicle-depth`) does not carry the expected contract layout'
 
       - name: Legacy scalar recording migration regressions and bounded CLI
         run: |

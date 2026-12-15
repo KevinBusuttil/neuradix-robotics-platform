@@ -538,6 +538,7 @@ dependencies = [
  "neuradix-embedded-codegen",
  "neuradix-embedded-core",
  "neuradix-embedded-transport",
+ "neuradix-record",
  "thiserror",
 ]
 
