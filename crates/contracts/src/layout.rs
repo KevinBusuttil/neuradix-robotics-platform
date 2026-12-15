@@ -25,8 +25,11 @@ pub struct WireField {
 ///
 /// Never infer this binding from a schema ID alone. The wire ID is the SHA-256
 /// of the compact JSON descriptor returned by [`Self::descriptor_bytes`].
-/// Compact channel IDs require a separately validated full-identity mapping;
-/// this increment does not introduce truncation or a transport handshake.
+/// A compact channel ID is not derived from it: it is an explicit index into
+/// a digest-verified channel manifest that carries this full wire ID (see
+/// RFC-0024). The envelope's four-byte manifest tag only detects
+/// misconfiguration; it is not authentication, and there is no transport
+/// handshake before WP-B06.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WireLayout {
     /// Versioned scalar codec name.

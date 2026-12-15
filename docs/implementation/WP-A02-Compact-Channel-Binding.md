@@ -286,7 +286,8 @@ WP-A02 is **not complete**:
    board execution.
 4. **Session binding** (full digest exchange, reconnect and reboot), in WP-B06.
 5. **RFC-0024**, recording the compact-ID, collision and migration rules
-   normatively.
+   normatively: [drafted as Proposed](../rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) in M02.03, with
+   conformance fixtures. Adoption through design review is outstanding.
 
 Gate A remains open. This increment does not change WP-A03 board execution,
 WP-A04 or WP-A08.

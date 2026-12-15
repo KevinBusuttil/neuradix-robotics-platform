@@ -223,7 +223,9 @@ wrong-manifest and undecodable frames without calling a handler. It also
 reports the full digest with sourced identities.
 
 This increment merged in PR #34 (`ffa6510`). WP-A02 stays **open** until RFC-0024
-records the compact-ID, collision and migration rules normatively. Session
+records the compact-ID, collision and migration rules normatively. M02.03
+drafted [RFC-0024](../rfcs/RFC-0024-Target-ABI-Wire-Layout-and-Cross-Device-Conformance.md) as Proposed; it is adopted
+through design review, not by its author. Session
 binding stays in WP-B06: full manifest exchange, authentication, reconnect and
 reboot, replay and duplicate handling. The NRX-EMB-005 board-reported identity
 also depends on WP-B06 and board execution. Gate A remains open.
