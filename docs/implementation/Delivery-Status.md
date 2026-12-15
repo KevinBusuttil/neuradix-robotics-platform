@@ -26,6 +26,7 @@ Step counts measure how work is organised, not percentage complete.
 | M01.03 | Review the opportunity and start the evidence register | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: MI-1 to MI-8, and product-lead and product-owner review | Product owner, to be named | M02.01 |
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
 | M02.01 | WP-A01 · Reconcile what actually merged | Built | In review, PR #37 | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
+| M02.01a | WP-A01 · Reconcile stale current claims in evidence notes and RFCs | Built | In review, PR #39, stacked on PR #37 | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -318,7 +319,8 @@ reconciled text. To rerun, check out the branch with its full history and run th
 
 - Stale current claims in other evidence documents: the WP-A04.1 to A04.4, A05, A06 and A08
   notes under `docs/implementation/`, eight RFCs under `docs/rfcs/` and the Manufacturing note.
-  The WP-A04.4 note, for example, still lists A02 transport binding as remaining work.
+  The WP-A04.4 note, for example, still lists A02 transport binding as remaining work. Done in
+  M02.01a.
 - No automated test covers `neuradix doctor` or `neuradix contract inspect` (row `BASE.CLI`).
 - The CI jobs install the pinned toolchain through `rustup show`, which rustup has deprecated for
   installing; `rustup toolchain install` is the replacement. The new job follows the existing
@@ -333,6 +335,96 @@ reconciled text. To rerun, check out the branch with its full history and run th
   macro, a renamed `include!` or `include_str!`, `test` renamed in another file, and a workspace
   member nested in another package's `tests/`, `examples/` or `benches/` directory are not
   recognised. Each needs deliberate effort to write.
+
+## M02.01a · WP-A01 · Reconcile stale current claims in evidence notes and RFCs
+
+Recorded 15 December 2026 on branch `claude/cool-edison-gxwoxs` (PR #39). The branch is stacked
+on the M02.01 branch (PR #37), because the merged-state inventory it relies on exists only there.
+It started from `be27b28`; the M02.01 review-fix commits up to `3f4f063` were later merged in,
+and the checks below were rerun. `main` was still at `41bc653`. This step takes the first
+M02.01 follow-up. M02.01 and M01 stay open.
+
+**Delivered.** Each item from the M02.01 audit was checked against the code, `git log
+--first-parent` on `main` and the GitHub pull-request API before it was changed. All 19 were still
+stale, and every one is corrected. A sentence pinned to a date, PR or revision was kept and, where
+needed, pinned more precisely. Present-tense status that is now wrong was corrected. Each
+correction names the PR and merge commit that changed the state.
+
+| Document | What was stale | Correction |
+|---|---|---|
+| WP-A04.1 note | PR #8 "tracks integration"; freshness, sequence, deadline, slew and reboot items listed as open | Records the merge as `b4aae739`, after checking that `9b9d2b2` to `5f7b7bd` changed docs only and that `5f7b7bd` and `b4aae73` have identical trees. The open list is pinned to A04.1, then A04.2 (PR #9), A04.3 (PR #10) and A04.4 (PR #24) are recorded. The rig response and the board store remain open. |
+| WP-A04.2 note | Slew alignment "reserved for" and "must" be done by A04.3; durable allocation unqualified | A04.3 merged in PR #10; host durable allocation merged in A04.4; the board store remains |
+| WP-A04.3 note | "Durable startup" missing | A board store is missing; host reservation is in A04.4 |
+| WP-A04.4 note | A02 binding, collisions and the migration fixture listed as remaining and as the next task | The list and the next task are pinned to PR #24. WP-A02.1 to A02.5 (PRs #26, #27 and #31 to #34) are recorded, and the A01 inventory from M02.01. RFC-0024 and WP-B06 remain open. |
+| WP-A05 I/O note | "Durable startup" unavailable | A board store is unavailable; host startup is in A04.4 |
+| WP-A05 heartbeat note | Resource-limit enforcement remains | Per-process limits merged in PR #13; aggregate, GPU and deployment work remain |
+| WP-A06 import note | Buffered writer current; streaming writer and corrected summaries pending | PR #15 replaced the buffered writer (`McapWriter` now wraps `McapStreamWriter`) |
+| WP-A06 writer note | "Pending integration"; WP-A07 needs a runner | Integrated as `3e47e7f`; PR #16 added the runner; `replay run` still does not re-execute the program |
+| WP-A08 delayed-feedback note | Embedded enforcement separate; A01 inventory open | PR #22 added embedded enforcement (compiler-checked only); A01's optional-tool audit remains |
+| WP-A08 embedded note | A01 and A02 items listed as remaining | The list is pinned to PR #22; a dated note records PRs #26 to #34 and the A01 inventory |
+| RFC-0003 | A cross-crate clock-domain sync test claimed; none existed | The test was added (below); the RFC names it. The same claim in the doc comments of `crates/time/src/domain.rs` and `crates/contracts/src/model.rs` is now true. |
+| RFC-0005 | FDIR future; dependencies `contracts`, `frames`; embedded binding open | Single-component FDIR exists (`neuradix_safety::fdir`, RFC-0017). The dependencies are `time`, `runtime` and `command-core`, and there is no `frames` crate. PR #22 added the embedded binding. |
+| RFC-0013 | `graph`, `record`, `replay`, `explain` reserved | The original sentence is pinned; the implemented commands are listed; `run`, `sim` and `embedded` stay reserved |
+| RFC-0014 | Header pinned to PR #7; legacy migration open | A reconciliation date is added to the header without changing its status. Migration is recorded (PRs #31 and #32), and so is the telemetry-only gateway (PR #34). WP-B06 remains open. |
+| RFC-0015 | MCAP "is intended" | The MCAP backend (`d653866`), import (PR #14) and streaming writer (PR #15) are recorded |
+| RFC-0018 | Resource limits "on a branch" | Merged in PR #13 (`741b5bc`) |
+| RFC-0019 | `deployment_identity` listed | Removed by PR #17; the `GraphReport` accessors are named |
+| RFC-0022 | "No canonical wire codec yet" | Pinned to the time of writing; scalar v2 now exists, and there is still no general payload encoding |
+| Manufacturing note | Current evidence stops at PR #20 | A dated update records PRs #22, #24, #26 to #36 and RI-01 still open, with no hardware, session, Studio or adapter claim |
+
+**Test added.** `crates/testkit/tests/clock_domains.rs` has 4 tests. They check that
+`neuradix_time::ClockDomain::ALL` equals `neuradix_contracts::ClockDomainRef::ALL`, and that every
+variant is listed once with the same spelling. Both parsers must accept every listed spelling and
+reject the same reserved spellings and near misses. Exhaustive matches stop a new variant in either
+enum from compiling until the test lists it. Runtime behaviour is unchanged.
+
+No RFC decision status was changed and no RFC was approved. No claim of hardware, WP-B06 link
+sessions, graphical Studio or Gazebo-independent simulation was added. No names, prices or
+customer information were added.
+
+**Checks traced:** ACC-16, through WP-A01: a maintainer reading an evidence note or RFC sees
+the same merged state as the inventory. No other traced check is affected.
+
+**Verification.** Checks ran on Linux with Rust 1.94.1, g++ 13.3.0 and Python 3.13, first on the
+working tree based on `be27b28` and again after merging `3f4f063`, except where a row says
+otherwise.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| Items still stale on `main` | Read each cited line; `git log --first-parent origin/main`; pull-request API for PRs #8 to #37 | Each stale, or shown to be correct | All 19 still stale at `41bc653`; `main` had not moved | Self |
+| Merge hashes in the changed text | Every `PR #N` and short hash pair in the diff compared with `git log --first-parent` | All match | PASS: every pair in the diff matches its merge on `main` | Self |
+| Code facts behind the corrections | CLI tree in `crates/cli/src/cli.rs`; `neuradix-safety` dependencies; graph exports; MCAP writer modules; FDIR module | Matches the corrected text | PASS | Self |
+| New test | `cargo test --locked -p neuradix-testkit --test clock_domains` | 4 pass | PASS, 4 passed | Self |
+| New test rejects drift | Temporarily removed `replay` from the contracts `ALL`, then renamed the time parser's `replay`; both reverted | Fails each time | FAIL as intended: 2 of 4, then 1 of 4; sources restored and confirmed clean with `git diff` | Self |
+| Formatting and lint | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` with `RUSTFLAGS="-D warnings"` | Pass | PASS | Self |
+| Workspace tests | `cargo test --locked --workspace` with `RUSTFLAGS="-D warnings"` | Pass | FAIL locally on the `be27b28` base, for a reason outside this change; see the note below the table. After the merge, `cargo test --locked -p neuradix-testkit` passed (`architecture` 8, `clock_domains` 4, unit tests 5). CI runs the full suite unprivileged. | Self |
+| Docs | `cargo doc --locked --workspace --no-deps` | Pass | PASS | Self |
+| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | PASS | PASS after the merge: 33 rows, 139 paths, 27 examples, 88 tests, 33 merge commits (24 distinct), 44 unnamed-evidence sources (31 distinct); 30 of 30 mutations rejected; 23 of 23 source cases classified as expected | Self |
+| Relative links and anchors | Scripted check of every tracked Markdown file, before and after | No new broken link | PASS: 0 broken in the 20 changed Markdown files. The same 32 links as M02.01 are broken in the superseded Plan v0.1 and Specification v0.4 and v0.5, before and after. | Self |
+| GitHub links added | Pull-request and commit API for each added URL | Each resolves to the named merge | PASS: PRs #22, #24, #35 and #36, and commit `b4aae73` | Self |
+| Whitespace | `git diff --check` | No output | PASS | Self |
+| Privacy | Search of the added lines for currency symbols, emails, person and organisation names, and URLs other than this repository's | None | PASS | Self |
+| AVR, MCU and release reservation jobs | Not run locally: no code they build changed | n/a | NOT RUN; CI runs them on the pull request | n/a |
+| Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
+
+*Workspace tests.* This container runs only as root, and the trusted Python launcher refuses
+root. Under root, `cargo test --locked --workspace --no-fail-fast` gave 559 passed, 5 ignored and
+54 failed. All 54 failures are in four `neuradix-python` suites (`bounded`, `heartbeat`,
+`resources` and `worker`). Each traces to `ResourceSetup { stage: Privileges }`; in
+`handshake_failures` that error appears as the wrong failure cause. The new
+`clock_domains` suite passed 4 of 4. The same four test binaries were then run as `nobody`, and
+60 of 61 tests passed. The one failure, `privileged_launcher_rejected`, needs passwordless `sudo`
+from an unprivileged user, which is not available here. Run directly as root, the launcher printed
+the rejection that test expects: `limitError` at stage `privs`, exit 125. No `neuradix-python`
+source changed.
+
+**Missing evidence:** an independent Platform-lead review of the corrected text and the new test.
+PR #37 must merge first, or this branch must be retargeted. To rerun, check out the branch with
+its full history and run the commands above.
+
+**Still open from the M02.01 follow-ups:** the ADR path in `rust-toolchain.toml` and the
+exit-code doc comment in `crates/cli/src/exit.rs`, both in review in PR #38 (draft, separate
+branch, no shared files), and the 32 superseded figure links.
 
 ## Next step
 

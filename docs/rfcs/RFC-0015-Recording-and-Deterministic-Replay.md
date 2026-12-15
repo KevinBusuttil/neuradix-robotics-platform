@@ -60,9 +60,12 @@ returns exit code **9** (determinism/replay mismatch) when the digest differs.
 
 ### Backend neutrality
 
-`NativeRecordWriter`/`NativeRecording` are the first backend. MCAP is intended
-as an additional backend. The historical `McapRecording` implements `Recording`;
-WP-A06 adds `McapArchive`/`import_mcap` to preserve full external schemas and both
+`NativeRecordWriter`/`NativeRecording` are the first backend. MCAP is the second:
+the [RFC-0021](RFC-0021-MCAP-Recording-Backend.md) backend arrived with
+development increment `d653866` (PR #7), and the historical `McapRecording`
+implements `Recording`. WP-A06 adds bounded import (PR #14) and the bounded
+uncompressed streaming writer `McapStreamWriter` (PR #15), which also backs
+`McapWriter`. `McapArchive`/`import_mcap` preserve full external schemas and both
 source/log times. Checked conversion rejects data the one-timestamp trait cannot
 represent. Generic import does not invent clock provenance or imply replay execution.
 

@@ -432,7 +432,8 @@ estimate because the design's stride and timeline give about 5×10^3 cases.
 
 ## Remaining Gate A acceptance and next task
 
-Gate A remains open. After this increment:
+Gate A remains open. When PR #24 merged on 29 September 2026, the remaining
+items were:
 
 - **A01/ACC-01** — broader evidence inventory and optional-tool audit.
 - **A02/ACC-03** — transport binding, compact-ID collision handling and a
@@ -450,8 +451,27 @@ Gate A remains open. After this increment:
   store, board driver qualification, and a follow-up making reserved permissions
   mandatory for `ExecutionMode::Live`.
 
-**Next recommended task (Gate A, software-only):** WP-A02's transport binding
-and compact-ID collision handling with a recording migration fixture (ACC-03);
-it needs no hardware and is the remaining Gate A item the later board packages
-depend on. Board-store qualification follows once a board package exists
-(B04/B05). This does not pull Gate B or Manufacturing work forward.
+The next task recommended at PR #24 (Gate A, software-only) was WP-A02's
+transport binding and compact-ID collision handling with a recording migration
+fixture (ACC-03), because it needed no hardware and later board packages depend
+on it. Board-store qualification was to follow once a board package exists
+(B04/B05), without pulling Gate B or Manufacturing work forward.
+
+**Since PR #24.** That WP-A02 task merged on 29 September 2026 as WP-A02.1 to
+A02.5:
+
+- the verified compact-channel manifest with whole-manifest collision rejection
+  ([WP-A02.1](WP-A02-Compact-Channel-Binding.md), PR #26) and its digest
+  correction (PR #27);
+- the legacy recording migration fixture and pinned decoder
+  ([WP-A02.2](WP-A02-Legacy-Recording-Migration.md), PR #31);
+- `record migrate` (WP-A02.3, PR #32) and the `channel` tooling
+  (WP-A02.4, PR #33);
+- the telemetry-only [reference gateway](WP-A02-Reference-Gateway.md), which runs
+  a simulated producer (WP-A02.5, PR #34).
+
+For A02, RFC-0024 and the WP-B06 link sessions remain open. For A01, M02.01 added
+the [merged-state inventory](WP-A01-Merged-State-Inventory.md), which records
+each merged claim; the optional-tool audit remains. The other items above,
+including the A04 and A08 board store, are unchanged.
+[Delivery Status](Delivery-Status.md) records the current next step.

@@ -76,7 +76,9 @@ groups, matching footer/group offsets, matching statistics and available CRCs.
 One explicit compatibility exception admits the historical `neuradix-record/0.0.1`
 writer's interleaved schema/channel summary repetitions, provided their definitions
 match and no summary-offset records follow. That old writer layout is not claimed
-as strict summary-group conformance; correcting writing remains a later increment.
+as strict summary-group conformance. At this increment, correct writing was left
+to a later increment; the [streaming writer](WP-A06-Bounded-MCAP-Writer.md)
+(PR #15, `3e47e7f`) now writes a correctly grouped Statistics-only summary.
 Zero CRC means absent, not verified integrity. Known message/chunk/metadata indexes
 and statistics retain their original bodies and ordinals. Index target offsets
 are opaque audit data, never followed or certified; every data message is read
@@ -155,7 +157,10 @@ Projection has bounded temporary copies in addition to the archive budget.
 Use `from_reader(reader, limits)` to deliberately change policy. Existing valid
 Neuradix MCAP output/manifest/digest behavior is preserved within those limits;
 larger inputs must opt into larger validated limits or streaming. Native `.nrec`
-and the buffered MCAP writer are unchanged. Writer streaming/limits remain open.
+and the buffered MCAP writer were unchanged by this increment. PR #15
+(`3e47e7f`) later replaced the buffered writer with the
+[bounded streaming writer](WP-A06-Bounded-MCAP-Writer.md) and its validated
+limits.
 
 CLI MCAP loading uses a File instead of whole-file `read_to_end`. `record inspect`
 supports generic archives, reports schema/encoding/metadata/raw-time semantics,
@@ -238,8 +243,11 @@ accepted payload until its explicit cap.
 ## Remaining acceptance
 
 This increment supplies bounded import and independent producer evidence only.
-WP-A06/ACC-08 remain partial pending bounded streaming writer work, supported
-exports decoded by independent readers, and broader interchange/scale evidence.
+At this increment, WP-A06/ACC-08 were partial pending bounded streaming writer
+work, supported exports decoded by independent readers, and broader
+interchange/scale evidence. PR #15 (`3e47e7f`) supplied the first two: see the
+[writer evidence](WP-A06-Bounded-MCAP-Writer.md). WP-A06/ACC-08 remain partial
+pending broader interchange/scale evidence.
 ROS payload decoding, general replay execution, indexes for seeking, additional
 compression, attachments and live recording are not implemented here.
 WP-A05/ACC-09 remain partial for broader resource/platform requirements. WP-A04

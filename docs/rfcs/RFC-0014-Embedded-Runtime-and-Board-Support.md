@@ -1,6 +1,6 @@
 # RFC-0014 — Embedded Runtime, Board Support and Code Generation
 
-- Status: Partially implemented on main; board/runtime expansion remains planned. Updated after PR #7 on 8 September 2026.
+- Status: Partially implemented on main; board/runtime expansion remains planned. Updated after PR #7 on 8 September 2026; implementation notes below reconciled with `main` at `41bc653` (PR #36) on 15 December 2026.
 - Governing documents: [Specification v0.6](../Neuradix_Robotics_Platform_Functional_Specification_v0.6.md), [Embedded Plan v0.2](../Neuradix_Embedded_Profile_Implementation_Plan_v0.2.md), [Implementation Plan v0.4](../Neuradix_Implementation_Plan_v0.4.md)
 - Integrated prototype crates: `neuradix-embedded-core`, `neuradix-embedded-codegen`, `neuradix-embedded-transport`
 
@@ -25,10 +25,15 @@ manifest tag; see
 post-merge correction (integrated, PR #27) makes each board table recompute
 its manifest digest from its own bindings and refuse a mismatch; the manifest
 format becomes `neuradix.channel-manifest.v2`. Local table consistency does not
-authenticate peers or establish a session. Legacy recording migration and link
-sessions remain open.
-The note preserves the exact tested commit, toolchain, memory measurements and
-remaining WP-A01/A02/A03 acceptance work.
+authenticate peers or establish a session. Legacy recording migration is
+integrated: WP-A02.2 (PR #31) converts `c8aa467` scalar recordings and WP-A02.3
+(PR #32) adds the bounded `record migrate` command; see the
+[migration evidence](../implementation/WP-A02-Legacy-Recording-Migration.md).
+The [reference gateway](../implementation/WP-A02-Reference-Gateway.md) (WP-A02.5,
+PR #34) routes telemetry only, from a simulated producer. Link sessions and
+manifest exchange (WP-B06) remain open.
+The Gate A note preserves the exact tested commit, toolchain, memory measurements
+and remaining WP-A01/A02/A03 acceptance work.
 
 A04.2 adds a shared `neuradix-command-core` validator and an 87-byte versioned
 command payload inside the existing serial frame. Both endpoints must preserve
