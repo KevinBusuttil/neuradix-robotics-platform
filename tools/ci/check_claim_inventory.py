@@ -19,11 +19,16 @@ name:
 - at least one tracked Markdown evidence document, with any anchor present,
   and at least one link to a GitHub Actions run;
 - under "Not established", every Rust source file under its paths that holds
-  in-crate unit tests (a `#[test]`, `#[rstest]` or `#[test_case]` attribute,
-  plain or path-qualified) or a `compile_fail` doctest fence in a `///` or
-  `//!` comment, because those are not separately named targets. Files in a
-  package's tests/, examples/ and benches/ directories are named targets and
-  are not counted; and
+  in-crate unit tests or `compile_fail` doctests, because those are not
+  separately named targets. Unit tests are detected by a `#[cfg(...)]`
+  attribute that names `test`, or by a `#[test]`, `#[rstest]`, `#[test_case]`,
+  `#[quickcheck]` or `#[wasm_bindgen_test]` attribute, plain or
+  path-qualified; `compile_fail` doctests by a fence of three or more
+  backticks or tildes whose info string names `compile_fail`, anywhere in the
+  file. Files that a source pulls in with `#[path]` or a `doc = include_str!`
+  attribute are scanned as part of it. Files in a package's tests/, examples/
+  and benches/ directories belong to named targets or are their support files
+  and fixtures, and are not counted; and
 - a class: Implemented, optionally qualified as compiler-checked or
   independently interoperable, Hardware-demonstrated or Supported. The base
   states must still be defined in the register's evidence vocabulary.
@@ -77,8 +82,12 @@ RUN_LINK = re.compile(r"\(" + re.escape(REPO_URL) + r"/actions/runs/\d+\)")
 DELIMITER = re.compile(r"\|(\s*:?-{3,}:?\s*\|)+")
 # Evidence that cargo runs but that has no target name of its own. Sources under
 # a package's tests/, examples/ or benches/ directory are named targets.
-UNIT_TEST = re.compile(r"^\s*#\[(?:[\w:]+::)?(?:test|rstest|test_case)\b", re.MULTILINE)
-COMPILE_FAIL = re.compile(r"^\s*//[/!]\s*```[\w, ]*\bcompile_fail\b", re.MULTILINE)
+UNIT_TEST = re.compile(
+    r"^\s*#!?\[(?:cfg\([^\]\n]*\btest\b|(?:[\w:]+::)?(?:test|rstest|test_case|quickcheck|wasm_bindgen_test)\b)",
+    re.MULTILINE)
+COMPILE_FAIL = re.compile(r"(?:`{3,}|~{3,})[^\n`~]*\bcompile_fail\b")
+# Files whose text a source pulls in: #[path = "..."] modules and doc = include_str!("...").
+PULLED_IN = re.compile(r'#!?\[\s*(?:path\s*=\s*|doc\s*=\s*include_str!\(\s*)"([^"]+)"')
 TARGET_DIRS = ("tests", "examples", "benches")
 
 
@@ -150,6 +159,10 @@ def repository(root):
         if not path.endswith(".rs") or path.startswith(target_dirs):
             continue
         source = open(os.path.join(root, path), encoding="utf-8").read()
+        for pulled in PULLED_IN.findall(source):
+            extra = os.path.normpath(os.path.join(root, os.path.dirname(path), pulled))
+            if os.path.isfile(extra):
+                source += "\n" + open(extra, encoding="utf-8").read()
         kinds = [kind for kind, found in (("unit tests", UNIT_TEST), ("`compile_fail` doctests", COMPILE_FAIL))
                  if found.search(source)]
         if kinds:
@@ -283,7 +296,8 @@ def check(text, base, repo):
     missing = [s for s in BASE_STATES if s not in repo["vocabulary"]]
     if missing:
         problems.append(f"the register's evidence vocabulary no longer defines {missing}")
-    seen = {"rows": 0, "paths": 0, "examples": 0, "tests": 0, "commits": 0, "documents": 0, "unnamed": 0}
+    seen = {"rows": 0, "paths": 0, "examples": 0, "tests": 0, "commits": 0, "documents": 0, "unnamed": 0,
+            "distinct": set()}
     ids = set()
     for row in table:
         rid = row["ID"].strip("`*")
@@ -293,6 +307,7 @@ def check(text, base, repo):
         ids.add(rid)
         check_commit(rid, row, repo, problems)
         seen["commits"] += 1
+        seen["distinct"].update(SHA.findall(row["PR and merge commit"]))
         paths = TICK.findall(row["Paths"])
         if not paths:
             problems.append(f"{rid}: no source path is named")
@@ -489,7 +504,8 @@ def main():
         packages, crates, runnable, harness = repo["counts"]
         print(
             f"PASS {seen['rows']} rows: {seen['paths']} paths, {seen['examples']} examples, "
-            f"{seen['tests']} tests, {seen['commits']} merge commits, {seen['documents']} evidence links, "
+            f"{seen['tests']} tests, {seen['commits']} merge commits ({len(seen['distinct'])} distinct), "
+            f"{seen['documents']} evidence links, "
             f"{seen['unnamed']} unnamed-evidence sources; "
             f"workspace {packages} packages: {crates} crates, {runnable} runnable examples, "
             f"{harness} cross-build harness"
