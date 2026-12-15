@@ -25,8 +25,9 @@ Step counts measure how work is organised, not percentage complete.
 | M01.02 | Specify one measurable reference system | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: owner selection and approvals | Platform lead and test/control owner, to be named; product owner confirms | M01.03 |
 | M01.03 | Review the opportunity and start the evidence register | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: MI-1 to MI-8, and product-lead and product-owner review | Product owner, to be named | M02.01 |
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
-| M02.01 | WP-A01 · Reconcile what actually merged | Built | In review, PR #37 | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
-| M02.01a | WP-A01 · Reconcile stale current claims in evidence notes and RFCs | Built | In review, PR #39, stacked on PR #37 | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
+| M02.01 | WP-A01 · Reconcile what actually merged | Built | Integrated on `main` at `7d360d0` (PR #37) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
+| M02.01a | WP-A01 · Reconcile stale current claims in evidence notes and RFCs | Built | Integrated on `main` at `7d360d0` (PR #39 merged into the PR #37 branch as `77f0f39`) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
+| M02.02 | WP-A01 · Make unavailable checks visible | PARTIAL: follow-ups M02.02a to M02.02c open | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02a |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -326,9 +327,9 @@ reconciled text. To rerun, check out the branch with its full history and run th
   installing; `rustup toolchain install` is the replacement. The new job follows the existing
   pattern.
 - `rust-toolchain.toml` cites `docs/decisions/ADR-0001-toolchain-pin.md`; the file is
-  `ADR-0001-toolchain-and-edition.md`.
+  `ADR-0001-toolchain-and-edition.md`. Done in PR #38 (`f7715a5`).
 - The `crates/cli/src/exit.rs` doc comment says the CLI uses exit codes 0 to 3; `channel` and
-  `record migrate` return 4, and `graph validate` documents 10.
+  `record migrate` return 4, and `graph validate` documents 10. Done in PR #38 (`f7715a5`).
 - 32 missing figure and document links in the superseded Plan v0.1 and Specification v0.4 and
   v0.5.
 - The inventory check's stated limits could be narrowed further: a module declared through a
@@ -419,15 +420,108 @@ the rejection that test expects: `limitError` at stage `privs`, exit 125. No `ne
 source changed.
 
 **Missing evidence:** an independent Platform-lead review of the corrected text and the new test.
-PR #37 must merge first, or this branch must be retargeted. To rerun, check out the branch with
-its full history and run the commands above.
+PR #39 merged into the M02.01 branch as `77f0f39`, and that branch merged to `main` in PR #37 as
+`7d360d0`. To rerun, check out `main` with its full history and run the commands above.
 
-**Still open from the M02.01 follow-ups:** the ADR path in `rust-toolchain.toml` and the
-exit-code doc comment in `crates/cli/src/exit.rs`, both in review in PR #38 (draft, separate
-branch, no shared files), and the 32 superseded figure links.
+**Still open from the M02.01 follow-ups:** the 32 superseded figure links. The ADR path in
+`rust-toolchain.toml` and the exit-code doc comment in `crates/cli/src/exit.rs` were fixed in
+PR #38, merged to `main` as `f7715a5`.
+
+## M02.02 · WP-A01 · Make unavailable checks visible
+
+Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, restarted from `main` at
+`7d360d0` after PR #37 merged. No pull request was open at the start. M01 stays open.
+
+**Audit.** Three automated Claude auditors each took one area: the Rust test helpers and
+examples; the CI workflow and `tools/ci/mcu_actuator.sh`; and the Python SDK and recording
+scripts. Each candidate case was run with its tool removed from `PATH` or replaced by a failing
+stand-in; nothing was uninstalled. An adversarial verifier then checked each reported gap. There
+were 7 reports and 5 distinct gaps:
+
+- confirmed by all three areas: the `neuradix-python:worker` suite passed when `python3` was
+  missing or failed (fixed in this step);
+- confirmed: a partial `llvm-nm` failure in the MCU allocator scan reads as a pass (M02.02b);
+- confirmed: the recording scripts' bare `assert` checks are removed under `python -O` or
+  `PYTHONOPTIMIZE` (M02.02c);
+- refuted as missing-tool paths: an empty `unittest` discovery, which needs the tests removed,
+  and an unchecked memory workload, which needs the measured binary replaced.
+
+Every other tool use in scope fails when its tool is missing. This was an automated audit, not
+the independent review. Verification for this step found one more gap, outside the audit's
+missing-tool scope: since PR #39 merged, the inventory check's self-test drops one of its
+mutations without failing (M02.02a).
+
+**Delivered:**
+
+- `crates/python/tests/worker.rs`: the four tests each returned early with a pass when
+  `python3 --version` could not run or failed. Under libtest's default output capture the skip
+  message was hidden, so a run reported `4 passed`. The rest of the package fails in that case,
+  and CI's tool step runs first, so CI could not reach the skip; a developer's run of this target
+  could. Each test now calls `require_python3()`, which fails the test and says whether the
+  interpreter could not be run or `--version` failed. The module comment no longer promises a
+  skip. The inventory rows that cite this target, `BASE.PY` and `A05.1`, need no change.
+- [Required tools and unavailable checks](WP-A01-Tool-Prerequisites.md) defines what a
+  development run and a required release check do when a tool is missing, for Rust, Python,
+  C++, AVR, the MCU cross-builds and the independent recording tools. It accounts for the five
+  ignored tests and names the three follow-ups.
+- Reconciled current claims in `README.md`, Capability Status and the WP-A01 row of the Gate A
+  note.
+- Corrected the integration status of M02.01, M02.01a and PR #38 in this record.
+
+Runtime behaviour is unchanged: the only Rust change is to a test.
+
+**Checks traced:** ACC-16, through WP-A01 (Python, C++ and board checks report executed, failed
+or unavailable; required release checks cannot silently skip). No other traced check is
+affected.
+
+**Verification.** Checks ran on the working tree based on `7d360d0`, on Linux with Rust 1.94.1,
+`RUSTFLAGS="-D warnings"` as in CI, Python 3.13.18 and g++ 13.3.0. The container runs as root.
+The `neuradix-python` binaries were therefore run as `nobody` or, for the privilege-rejection
+test, as an unprivileged local user with passwordless `sudo`, as on the CI runner.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #37 | Actions API, run 49580941568 on `7d360d0` | All jobs pass | PASS, all five jobs | Self |
+| Gap reproduced before the fix | `worker` test binary as `nobody`: full `PATH`; `PATH=/usr/sbin`, with no `python3`; and a stand-in `python3` that exits 127 placed first on `PATH` | Pass, then fail, then fail | Gap confirmed: `4 passed`, exit 0, in all three cases, the last two in 0.00 s | Self |
+| Working prerequisite after the fix | The same binary as `nobody` with full `PATH` | 4 pass | PASS, 4 passed, exit 0 | Self |
+| Missing tool after the fix | As `nobody` with `PATH=/usr/sbin`; with the failing stand-in; and as root with `PATH=/usr/sbin` | Every test fails | FAIL as intended, exit 101 each time: 4 failed with `python3 is required but could not be run`; 4 failed with ``python3 is required but `python3 --version` failed (exit status: 127)``; 4 failed as root | Self |
+| Other missing-tool cases | C++ `conformance` with no compiler on `PATH`; `avr` with `--ignored` and no `avr-g++` on this host; `python-worker` example and `generate.py --check` without `python3` or `mcap`; each also with the tool present, where it is installed here | Fail when missing; pass when present | PASS: missing gave 1 of 4 failed, 2 of 2 failed, exit 1 and exit 1; present gave 4 passed, example exit 0 and `generate.py --check` exit 0 in the pinned 3.13 environment. AVR present is shown by the *Arduino Uno codec ABI* job in run 49580941568. | Self |
+| Ignored tests accounted once | `cargo test --locked --workspace -- --ignored --list`; search of the workflow for `--ignored` and `--include-ignored` | Five, each run by one job | PASS: the 2 `avr` tests and F6 to F8, run only by the *Arduino Uno codec ABI* and *Generation reservation fault campaign (release)* jobs; no other step names either option | Self |
+| Privilege rejection retained | `resources` binary as the unprivileged user with passwordless `sudo`; the same as `nobody` | Passes in its controlled environment; fails outside it | PASS: 17 of 17 passed. As `nobody`, `privileged_launcher_rejected` failed because `sudo` needs a password, and the other 16 passed | Self |
+| Python package | Every `neuradix-python` test binary as `nobody`; doctests | Pass, apart from the test above | PASS: unit 13, `worker` 4, `heartbeat` 17, `bounded` 23, `resources` 16 of 17 as above, `platform` 0, launcher 0; doctests 3 | Self |
+| Workspace tests | `cargo test --locked --workspace --exclude neuradix-python --no-fail-fast` | Pass | PASS, exit 0; no failure; 5 ignored, the five above | Self |
+| Python SDK suite | `python3 -B -m unittest discover -s python/tests -v` as `nobody` | Pass | PASS, 6 tests | Self |
+| Formatting, Clippy and docs | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings`; `cargo doc --locked --workspace --no-deps` | Clean | PASS, each exit 0 | Self |
+| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test`, on this tree, on `7d360d0`, and in worktrees at `3f4f063` and `658a048` | PASS, every mutation rejected | PASS, exit 0, with the same output on this tree and on `7d360d0`: 33 rows, 139 paths, 27 examples, 88 tests, 33 merge commits (24 distinct), 44 unnamed-evidence sources (31 distinct); 29 of 29 mutations rejected; 31 of 31 source cases. At `658a048`, the M02.01 tip, 30 of 30 were rejected. The missing case is *merge into another branch*, no longer built since PR #39's merge (M02.02a). The *Merged-state claim inventory* job of run 49580941568 on `7d360d0` also printed 29 of 29. | Self |
+| Links, whitespace and privacy | Scripted check of relative links and anchors in the changed Markdown files; `git diff --check`; search of the added lines for currency symbols, emails, names and URLs other than this repository's | No new broken link; no output; none | PASS: 0 broken links or anchors in the 5 changed Markdown files and the new note; `git diff --check` silent; no match | Self |
+| MCU and AVR jobs on this change | Not run locally: no code they build changed | n/a | NOT RUN; CI runs them on the pull request | n/a |
+| Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
+
+**Missing evidence:** an independent Platform-lead review of the fix and the behaviour table.
+To rerun, check out the branch and run the commands above.
+
+**Follow-ups under this step**, recorded in
+[Required tools and unavailable checks](WP-A01-Tool-Prerequisites.md#follow-ups):
+
+- **M02.02a · Inventory self-test mutation dropped:** build the *merge into another branch*
+  mutation from a merge whose pull request a row names (PR #6), and fail the self-test when it
+  cannot be built. Restores 30 of 30.
+- **M02.02b · MCU allocator scan:** capture the `llvm-nm -u` output before the allocator check
+  in `tools/ci/mcu_actuator.sh`, so that a failing `llvm-nm` aborts instead of reading as a pass.
+- **M02.02c · Recording-tool checks under optimisation:** replace the bare `assert` checks in
+  the three recording scripts with checks that exit non-zero under `python -O`.
+
+**Follow-ups outside this step:**
+
+- `python/__pycache__/neuradix_worker.cpython-311.pyc` has been tracked since `426df56`, and
+  `.gitignore` does not exclude `__pycache__`.
+- The Python SDK suite runs on the runner's unpinned `python3` and asserts no test count. On
+  Python 3.11 an empty discovery exits 0; Python 3.12 and later fail it.
+- The WP-A04.4, A05, A06, A07 and A08 notes still describe the optional-tool audit as open or
+  partial. Reconcile them when M02.02a to M02.02c close.
 
 ## Next step
 
-**M02.02 · WP-A01 · Make unavailable checks visible**, the remaining WP-A01 acceptance: required
-Python, C++, AVR, MCU and recording-tool checks must report executed, failed or unavailable, and
-must never pass silently.
+**M02.02a · WP-A01 · Inventory self-test mutation dropped**, the first follow-up above: it is a
+regression on `main` in a required CI job. Then M02.02b and M02.02c, which close M02.02, then
+**M02.03 · WP-A02 · Finish the wire decision**.

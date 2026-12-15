@@ -1,7 +1,7 @@
 //! Integration tests for isolated Python worker supervision.
 //!
-//! These spawn a real `python3` process. If no interpreter is available the
-//! tests skip cleanly so the workspace suite still passes.
+//! These spawn a real `python3` process. Python is a required prerequisite:
+//! a missing or failing interpreter fails each test, never silently skips.
 #![cfg(all(target_os = "linux", not(target_env = "uclibc")))]
 
 use std::process::Command;
@@ -11,11 +11,17 @@ use neuradix_python::{PythonWorker, WorkerConfig, WorkerError, WorkerSupervisor}
 use neuradix_runtime::HealthState;
 use serde_json::json;
 
-fn python3_available() -> bool {
-    Command::new("python3")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
+/// Fails the calling test unless `python3 --version` runs and succeeds.
+fn require_python3() {
+    match Command::new("python3").arg("--version").output() {
+        Ok(out) if out.status.success() => {}
+        Ok(out) => panic!(
+            "python3 is required but `python3 --version` failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+        Err(err) => panic!("python3 is required but could not be run: {err}"),
+    }
 }
 
 fn base_config() -> WorkerConfig {
@@ -31,10 +37,7 @@ fn base_config() -> WorkerConfig {
 
 #[test]
 fn round_trips_a_request_and_passes_config() {
-    if !python3_available() {
-        eprintln!("skipping: python3 not available");
-        return;
-    }
+    require_python3();
     let mut worker = PythonWorker::launch(&base_config()).expect("launch");
     assert_eq!(worker.ready_info().name, "testkit-worker");
     assert_eq!(worker.health(), HealthState::Unknown);
@@ -49,10 +52,7 @@ fn round_trips_a_request_and_passes_config() {
 
 #[test]
 fn python_crash_is_isolated_and_recoverable() {
-    if !python3_available() {
-        eprintln!("skipping: python3 not available");
-        return;
-    }
+    require_python3();
     let mut worker = PythonWorker::launch(&base_config()).expect("launch");
 
     // A hard crash inside the worker surfaces as a recoverable error, NOT a
@@ -79,10 +79,7 @@ fn python_crash_is_isolated_and_recoverable() {
 
 #[test]
 fn supervisor_restarts_within_budget_then_gives_up() {
-    if !python3_available() {
-        eprintln!("skipping: python3 not available");
-        return;
-    }
+    require_python3();
     let mut supervisor = WorkerSupervisor::start(base_config(), 1).expect("start");
 
     // Crash #1 -> a restart is available.
@@ -111,10 +108,7 @@ fn supervisor_restarts_within_budget_then_gives_up() {
 
 #[test]
 fn a_slow_request_times_out_without_killing_the_supervisor() {
-    if !python3_available() {
-        eprintln!("skipping: python3 not available");
-        return;
-    }
+    require_python3();
     let config = base_config()
         .with_request_timeout(Duration::from_millis(200))
         .unwrap();
