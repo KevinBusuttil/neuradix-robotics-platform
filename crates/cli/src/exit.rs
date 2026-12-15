@@ -8,9 +8,22 @@
 /// A documented CLI exit code.
 ///
 /// The complete documented set is represented deliberately, even though this
-/// increment only produces a subset (`Success`, `GeneralFailure`, `InvalidUse`
-/// and `ContractValidation`). `dead_code` is allowed so the automation contract
-/// stays complete and stable as later commands begin using the remaining codes.
+/// increment only produces a subset:
+///
+/// - `Success` (0), `GeneralFailure` (1), `InvalidUse` (2) and
+///   `ContractValidation` (3), shared across commands;
+/// - `Compatibility` (4), from the `channel` commands for binding, manifest or
+///   bindings-mismatch failures, and from `record migrate` when the provenance
+///   or payloads are rejected;
+/// - `DeterminismMismatch` (9), from `replay run --expect-digest` when the
+///   replay digest differs from the expected one;
+/// - `DeploymentValidation` (10), from `graph validate` when the deployment
+///   manifest is oversized, cannot be parsed or has error-severity issues.
+///
+/// `Connectivity`, `Authentication`, `Authorization`, `SafetyRejection`,
+/// `PartialOperation` and `Timeout` (5 to 8, 11 and 12) are not yet produced.
+/// `dead_code` is allowed so the automation contract stays complete and stable
+/// as later commands begin using them.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
