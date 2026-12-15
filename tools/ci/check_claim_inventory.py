@@ -3,35 +3,53 @@
 
 Usage: check_claim_inventory.py INVENTORY.md [--self-test]
 
-Every row of the table between the inventory markers must name:
+Every line between the inventory markers must be a `|`-delimited table row,
+and the number of rows must match the inventory-rows marker. Every row must
+name:
 
-- source paths that exist,
-- cargo example and test targets that exist in `cargo metadata`,
-- a full 40-character merge commit that is an ancestor of HEAD and whose
-  subject reads "Merge pull request #N" for one of the PRs the row names,
-- at least one evidence document, and every one it links must exist, and
-- an evidence class from the register's vocabulary.
+- at least one source path, each relative to the repository and tracked;
+- examples that are runnable example packages (under examples/, with a bin
+  target) or `package:example` targets, or the word "none";
+- at least one `package:test` target, each present in `cargo metadata`;
+- exactly one full 40-character merge commit. It must be a two-parent merge
+  on the first-parent history of HEAD (so a merge into another branch is
+  refused), its subject must read "Merge pull request #N" for a pull request
+  the row names, and every other pull request the row names must have merged
+  in that commit's history. Every pull-request link must point at its number;
+- at least one tracked Markdown evidence document, with any anchor present,
+  and at least one link to a GitHub Actions run; and
+- a class: Implemented, optionally qualified as compiler-checked or
+  independently interoperable, Hardware-demonstrated or Supported. The base
+  states must still be defined in the register's evidence vocabulary.
 
-The workspace counts in the counts marker must match `cargo metadata`.
-A missing commit object is a failure, never a skip: check out the full
-history (actions/checkout with fetch-depth: 0).
+The workspace counts in the counts marker must match `cargo metadata`, and
+no package may fall outside crates/ and examples/.
 
---self-test mutates copies of the inventory table and requires each mutation
-to be rejected with its own expected problem, so that the check cannot pass
-vacuously.
+A missing commit is a failure, never a skip: check out the full history
+(actions/checkout with fetch-depth: 0). On a branch, keep main on the
+first-parent line: a merge of main into the branch puts later main merges on
+a second parent, and rows citing them then fail until the pull-request run.
+
+--self-test applies mutations to the inventory text in memory and requires
+each one to be rejected with its own expected problem, so that the check
+cannot pass vacuously.
 """
 import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
 
+REPO_URL = "https://github.com/KevinBusuttil/neuradix-robotics-platform"
+REGISTER = "docs/Neuradix_Capability_Status.md"
 BEGIN = "<!-- inventory:begin -->"
 END = "<!-- inventory:end -->"
 COUNTS = re.compile(
-    r"<!-- workspace-counts crates=(\d+) runnable-examples=(\d+) cross-build-harnesses=(\d+) -->"
+    r"<!-- workspace-counts packages=(\d+) crates=(\d+) runnable-examples=(\d+) "
+    r"cross-build-harnesses=(\d+) -->"
 )
+ROW_COUNT = re.compile(r"<!-- inventory-rows (\d+) -->")
+BASE_STATES = ["Implemented", "Independently interoperable", "Hardware-demonstrated", "Supported"]
 CLASSES = {
     "Implemented",
     "Implemented, compiler-checked",
@@ -44,68 +62,196 @@ COLUMNS = [
     "Evidence", "Class", "Not established",
 ]
 SHA = re.compile(r"`([0-9a-f]{7,40})`")
-PR = re.compile(r"\[#(\d+)\]")
-MERGE = re.compile(r"Merge pull request #(\d+) ")
+PR_LINK = re.compile(r"\[#(\d+)\]\(([^)]*)\)")
+MERGE = re.compile(r"Merge pull request #(\d+) from ")
 TICK = re.compile(r"`([^`]+)`")
-LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+LINK = re.compile(r"\]\(([^)\s]+)\)")
+RUN_LINK = re.compile(r"\(" + re.escape(REPO_URL) + r"/actions/runs/\d+\)")
+DELIMITER = re.compile(r"\|(\s*:?-{3,}:?\s*\|)+")
 
 
 def run(args, root):
     return subprocess.run(args, cwd=root, capture_output=True, text=True)
 
 
-def workspace(root):
+def slug(heading):
+    """GitHub's heading anchor: lower case, punctuation dropped, spaces to hyphens."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).replace("`", "").replace("*", "")
+    text = re.sub(r"[^\w\- ]", "", text.strip().lower(), flags=re.UNICODE)
+    return text.replace(" ", "-")
+
+
+def anchors(path):
+    found, counts = set(), {}
+    for line in open(path, encoding="utf-8"):
+        heading = re.match(r"^#{1,6}\s+(.*?)\s*$", line)
+        if heading:
+            s = slug(heading.group(1))
+            n = counts.get(s, 0)
+            counts[s] = n + 1
+            found.add(s if n == 0 else f"{s}-{n}")
+        found.update(re.findall(r'<a\s+(?:id|name)="([^"]+)"', line))
+    return found
+
+
+def repository(root):
+    """Facts about the repository that every check run shares."""
     out = run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], root)
     if out.returncode != 0:
         sys.exit(f"cargo metadata failed:\n{out.stderr}")
     meta = json.loads(out.stdout)
-    targets = {}
-    crates = runnable = harness = 0
+    targets, runnable, unclassified = {}, set(), []
+    crates = examples = harness = 0
     for package in meta["packages"]:
         rel = os.path.relpath(os.path.dirname(package["manifest_path"]), root)
         kinds = {k for t in package["targets"] for k in t["kind"]}
         for target in package["targets"]:
             for kind in target["kind"]:
                 targets.setdefault(package["name"], {}).setdefault(kind, set()).add(target["name"])
-        if rel.startswith("crates/"):
+        if rel.startswith("crates" + os.sep):
             crates += 1
-        elif rel.startswith("examples/"):
-            if "bin" in kinds:
-                runnable += 1
-            elif "lib" in kinds:
-                harness += 1
-    return targets, (crates, runnable, harness)
+        elif rel.startswith("examples" + os.sep) and "bin" in kinds:
+            examples += 1
+            runnable.add(package["name"])
+        elif rel.startswith("examples" + os.sep) and "lib" in kinds:
+            harness += 1
+        else:
+            unclassified.append(package["name"])
+    tracked = set(run(["git", "ls-files", "-z"], root).stdout.split("\0")) - {""}
+    tracked_dirs = {os.path.dirname(p) for p in tracked}
+    for d in list(tracked_dirs):
+        while d:
+            d = os.path.dirname(d)
+            tracked_dirs.add(d)
+    mainline = set(run(["git", "rev-list", "--first-parent", "HEAD"], root).stdout.split())
+    merges = {}
+    log = run(["git", "log", "--merges", "--format=%H%x00%s", "HEAD"], root).stdout
+    for line in log.splitlines():
+        sha, _, subject = line.partition("\0")
+        found = MERGE.match(subject)
+        if found:
+            merges.setdefault(found.group(1), []).append(sha)
+    register = open(os.path.join(root, REGISTER), encoding="utf-8").read()
+    section = register.split("## Evidence vocabulary and limits", 1)[-1].split("\n## ", 1)[0]
+    vocabulary = set(re.findall(r"\*\*([^*]+)\*\*", section))
+    return {
+        "root": root,
+        "targets": targets,
+        "runnable": runnable,
+        "unclassified": unclassified,
+        "counts": (len(meta["packages"]), crates, examples, harness),
+        "tracked": tracked,
+        "tracked_dirs": tracked_dirs,
+        "mainline": mainline,
+        "merges": merges,
+        "vocabulary": vocabulary,
+    }
 
 
-def rows(text):
+def parse(text):
+    """Return (rows, problems). Rows are dicts keyed by COLUMNS."""
     if text.count(BEGIN) != 1 or text.count(END) != 1:
         return None, ["inventory markers missing or repeated"]
     body = text[text.index(BEGIN) + len(BEGIN):text.index(END)]
-    lines = [l for l in body.strip().splitlines() if l.startswith("|")]
+    lines = [line for line in body.splitlines() if line.strip()]
     problems = []
-    header = [c.strip() for c in lines[0].strip("|").split("|")] if lines else []
+    for line in lines:
+        if not (line.startswith("|") and line.rstrip().endswith("|")):
+            problems.append(f"line between the inventory markers is not a '|'-delimited row: {line[:60]!r}")
+    lines = [line for line in lines if line.startswith("|")]
+    header = [c.strip() for c in lines[0].strip().strip("|").split("|")] if lines else []
     if header != COLUMNS:
         problems.append(f"table header is {header}, expected {COLUMNS}")
         return [], problems
-    out = []
+    if len(lines) < 2 or not DELIMITER.fullmatch(lines[1].strip()):
+        problems.append("the second table line is not a delimiter row")
+        return [], problems
+    rows = []
     for line in lines[2:]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) != len(COLUMNS):
-            problems.append(f"row has {len(cells)} cells: {line[:60]}")
+            problems.append(f"row has {len(cells)} cells, expected {len(COLUMNS)}: {line[:60]!r}")
             continue
-        out.append(dict(zip(COLUMNS, cells)))
-    return out, problems
+        rows.append(dict(zip(COLUMNS, cells)))
+    return rows, problems
 
 
-def check(path, root):
-    text = open(path, encoding="utf-8").read()
-    base = os.path.dirname(os.path.abspath(path))
-    targets, counts = workspace(root)
-    table, problems = rows(text)
+def check_commit(rid, row, repo, problems):
+    root = repo["root"]
+    cell = row["PR and merge commit"]
+    shas = SHA.findall(cell)
+    links = PR_LINK.findall(cell)
+    named = [number for number, _ in links]
+    for number, url in links:
+        if url != f"{REPO_URL}/pull/{number}":
+            problems.append(f"{rid}: link for PR #{number} points at {url}")
+    if not named:
+        problems.append(f"{rid}: no pull request is named")
+    if len(shas) != 1 or len(shas[0]) != 40:
+        problems.append(f"{rid}: needs exactly one full 40-character merge commit, found {shas}")
+        return
+    sha = shas[0]
+    if run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], root).returncode != 0:
+        problems.append(f"{rid}: commit {sha} is not in this clone; check out the full history")
+        return
+    if sha not in repo["mainline"]:
+        problems.append(f"{rid}: commit {sha[:10]} is not on the first-parent history of HEAD")
+    parents = run(["git", "rev-list", "--parents", "-n", "1", sha], root).stdout.split()
+    if len(parents) != 3:
+        problems.append(f"{rid}: commit {sha[:10]} is not a two-parent merge")
+    subject = run(["git", "log", "-1", "--format=%s", sha], root).stdout.strip()
+    merged = MERGE.match(subject)
+    if not merged or merged.group(1) not in named:
+        problems.append(f"{rid}: commit {sha[:10]} is {subject!r}, not a merge of PR {named}")
+        return
+    for number in named:
+        if number == merged.group(1):
+            continue
+        earlier = [m for m in repo["merges"].get(number, [])
+                   if run(["git", "merge-base", "--is-ancestor", m, sha], root).returncode == 0]
+        if not earlier:
+            problems.append(f"{rid}: PR #{number} has no merge in the history of {sha[:10]}")
+
+
+def check_path(rid, path, repo, problems):
+    norm = os.path.normpath(path)
+    if os.path.isabs(path) or norm == ".." or norm.startswith(".." + os.sep):
+        problems.append(f"{rid}: path {path} is outside the repository")
+    elif norm not in repo["tracked"] and norm not in repo["tracked_dirs"]:
+        problems.append(f"{rid}: path {path} does not exist in the tracked tree")
+
+
+def check_evidence(rid, row, base, repo, problems):
+    root = repo["root"]
+    documents = [link for link in LINK.findall(row["Evidence"]) if not re.match(r"^[a-z]+://", link)]
+    if not documents:
+        problems.append(f"{rid}: no evidence document is linked")
+    for link in documents:
+        target, _, anchor = link.partition("#")
+        rel = os.path.relpath(os.path.normpath(os.path.join(base, target)), root)
+        if rel not in repo["tracked"] or not rel.endswith(".md"):
+            problems.append(f"{rid}: evidence document {target} is not a tracked Markdown file")
+        elif anchor and anchor not in anchors(os.path.join(root, rel)):
+            problems.append(f"{rid}: evidence document {target} has no anchor #{anchor}")
+    if not RUN_LINK.search(row["Evidence"]):
+        problems.append(f"{rid}: no CI run is cited")
+
+
+def check(text, base, repo):
+    """Return (problems, summary) for inventory text whose directory is base."""
+    table, problems = parse(text)
     if table is None:
         return problems, {}
     if not table:
         problems.append("the inventory has no rows")
+    stated_rows = ROW_COUNT.search(text)
+    if not stated_rows:
+        problems.append("inventory-rows marker missing")
+    elif int(stated_rows.group(1)) != len(table):
+        problems.append(f"inventory-rows states {stated_rows.group(1)}, the table has {len(table)}")
+    missing = [s for s in BASE_STATES if s not in repo["vocabulary"]]
+    if missing:
+        problems.append(f"the register's evidence vocabulary no longer defines {missing}")
     seen = {"rows": 0, "paths": 0, "examples": 0, "tests": 0, "commits": 0, "documents": 0}
     ids = set()
     for row in table:
@@ -114,107 +260,165 @@ def check(path, root):
         if rid in ids:
             problems.append(f"{rid}: duplicate ID")
         ids.add(rid)
-        shas = SHA.findall(row["PR and merge commit"])
-        if len(shas) != 1 or len(shas[0]) != 40:
-            problems.append(f"{rid}: needs exactly one full 40-character merge commit, found {shas}")
-        for sha in shas:
-            seen["commits"] += 1
-            if run(["git", "cat-file", "-e", f"{sha}^{{commit}}"], root).returncode != 0:
-                problems.append(f"{rid}: commit {sha} is not in this clone; check out the full history")
-            elif run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], root).returncode != 0:
-                problems.append(f"{rid}: commit {sha} is not an ancestor of HEAD")
-            else:
-                subject = run(["git", "log", "-1", "--format=%s", sha], root).stdout.strip()
-                merged = MERGE.match(subject)
-                named = PR.findall(row["PR and merge commit"])
-                if not merged or merged.group(1) not in named:
-                    problems.append(f"{rid}: commit {sha[:10]} is {subject!r}, not a merge of PR {named}")
-        for p in TICK.findall(row["Paths"]):
+        check_commit(rid, row, repo, problems)
+        seen["commits"] += 1
+        paths = TICK.findall(row["Paths"])
+        if not paths:
+            problems.append(f"{rid}: no source path is named")
+        for path in paths:
             seen["paths"] += 1
-            if not os.path.exists(os.path.join(root, p)):
-                problems.append(f"{rid}: path {p} does not exist")
-        for kind, column in (("example", "Examples"), ("test", "Tests")):
-            for item in TICK.findall(row[column]):
-                seen[column.lower()] += 1
-                package, _, name = item.partition(":")
-                available = targets.get(package, {})
-                if not name:
-                    if kind == "example" and "bin" in available:
-                        continue
+            check_path(rid, path, repo, problems)
+        examples = TICK.findall(row["Examples"])
+        if not examples and row["Examples"] != "none":
+            problems.append(f"{rid}: Examples must name targets or say none")
+        for item in examples:
+            seen["examples"] += 1
+            package, _, name = item.partition(":")
+            if not name:
+                if package not in repo["runnable"]:
                     problems.append(f"{rid}: {item} is not a runnable example package")
-                elif name not in available.get(kind, set()):
-                    problems.append(f"{rid}: {kind} target {item} does not exist")
-        documents = [link for link in LINK.findall(row["Evidence"]) if not link.startswith("http")]
-        if not documents:
-            problems.append(f"{rid}: no evidence document is linked")
-        for link in documents:
-            seen["documents"] += 1
-            if not os.path.exists(os.path.normpath(os.path.join(base, link))):
-                problems.append(f"{rid}: evidence document {link} does not exist")
+            elif name not in repo["targets"].get(package, {}).get("example", set()):
+                problems.append(f"{rid}: example target {item} does not exist")
+        tests = TICK.findall(row["Tests"])
+        if not tests:
+            problems.append(f"{rid}: no cargo test target is named")
+        for item in tests:
+            seen["tests"] += 1
+            package, _, name = item.partition(":")
+            if not name:
+                problems.append(f"{rid}: {item} is not a package:test target")
+            elif name not in repo["targets"].get(package, {}).get("test", set()):
+                problems.append(f"{rid}: test target {item} does not exist")
+        seen["documents"] += len(LINK.findall(row["Evidence"]))
+        check_evidence(rid, row, base, repo, problems)
         if row["Class"] not in CLASSES:
-            problems.append(f"{rid}: class {row['Class']!r} is not in the register's vocabulary")
+            problems.append(f"{rid}: class {row['Class']!r} is not an inventory class")
+    if repo["unclassified"]:
+        problems.append(f"packages outside crates/ and examples/, or with no bin or lib: {repo['unclassified']}")
     stated = COUNTS.search(text)
     if not stated:
         problems.append("workspace-counts marker missing")
     else:
         want = tuple(int(g) for g in stated.groups())
-        if want != counts:
-            problems.append(f"workspace counts stated {want}, cargo metadata gives {counts}")
-    seen["counts"] = counts
+        if want != repo["counts"]:
+            problems.append(f"workspace counts stated {want}, cargo metadata gives {repo['counts']}")
     return problems, seen
 
 
-def self_test(path, root):
-    text = open(path, encoding="utf-8").read()
-    table, _ = rows(text)
+def self_test(text, base, repo):
+    table, _ = parse(text)
+    by_id = {row["ID"].strip("`*"): row for row in table}
     first = table[0]
-    sha = SHA.findall(first["PR and merge commit"])[0]
-    pr0 = PR.findall(first["PR and merge commit"])[0]
+    rid0 = first["ID"].strip("`*")
+    sha0 = SHA.findall(first["PR and merge commit"])[0]
+    pr0, url0 = PR_LINK.findall(first["PR and merge commit"])[0]
     path0 = TICK.findall(first["Paths"])[0]
-    test0 = next(r for r in table if TICK.findall(r["Tests"]))
-    test_item = TICK.findall(test0["Tests"])[0]
+    test0 = TICK.findall(first["Tests"])[0]
+    doc0 = next(l for l in LINK.findall(first["Evidence"]) if not l.startswith("http"))
+    run0 = RUN_LINK.search(first["Evidence"]).group(0)
+    with_example = next(r for r in table if ":" in "".join(TICK.findall(r["Examples"])))
+    example1 = next(e for e in TICK.findall(with_example["Examples"]) if ":" in e)
+    with_package = next(r for r in table if any(":" not in e for e in TICK.findall(r["Examples"])))
+    package1 = next(e for e in TICK.findall(with_package["Examples"]) if ":" not in e)
     stated = COUNTS.search(text).group(0)
-    # Mutate the table only, so that the same text elsewhere cannot absorb a mutation.
+    rows_marker = ROW_COUNT.search(text).group(0)
     start, stop = text.index(BEGIN) + len(BEGIN), text.index(END)
     head, body, tail = text[:start], text[start:stop], text[stop:]
+    lines = body.split("\n")
 
-    def in_table(old, new):
-        return head + body.replace(old, new, 1) + tail
+    def row_line(row):
+        return next(i for i, line in enumerate(lines) if line.startswith(f"| {row['ID']} |"))
 
-    doc0 = LINK.findall(first["Evidence"])[0]
-    # Each mutation must be rejected for its own reason, not for a side effect.
+    def in_row(row, old, new):
+        """Replace old with new in one row only, so other text cannot absorb it."""
+        i = row_line(row)
+        if old not in lines[i]:
+            return text
+        changed = list(lines)
+        changed[i] = lines[i].replace(old, new, 1)
+        return head + "\n".join(changed) + tail
+
+    def whole_row(row, new_line):
+        changed = list(lines)
+        changed[row_line(row)] = new_line
+        return head + "\n".join(changed) + tail
+
+    # A merge into a development branch that later reached main (PR #6), if the
+    # inventory has a row naming it; otherwise any merge off the first-parent line.
+    side_merge = next((m for number, ms in repo["merges"].items() for m in ms
+                       if m not in repo["mainline"]), None)
+    side_pr = next((n for n, ms in repo["merges"].items() if side_merge in ms), None)
+    later = max((n for n, ms in repo["merges"].items() if any(m in repo["mainline"] for m in ms)),
+                key=int)
+
     mutations = {
-        "missing path": (in_table(f"`{path0}`", "`crates/does-not-exist`"),
-                         "path crates/does-not-exist does not exist"),
-        "missing test target": (in_table(f"`{test_item}`", f"`{test_item}_missing`"),
-                                f"test target {test_item}_missing does not exist"),
-        "unknown commit": (in_table(sha, "0" * 40), "is not in this clone"),
-        "short commit": (in_table(sha, sha[:10]), "needs exactly one full 40-character merge commit"),
-        "PR not merged by the commit": (in_table(f"[#{pr0}]", "[#99999]"), "not a merge of PR ['99999']"),
-        "no evidence document": (
-            in_table(f"[{first['Evidence'].split('](')[0].lstrip('[')}]({doc0})", "no document"),
-            "no evidence document is linked"),
+        "missing path": (in_row(first, f"`{path0}`", "`crates/does-not-exist`"),
+                         "path crates/does-not-exist does not exist in the tracked tree"),
+        "path outside the repository": (in_row(first, f"`{path0}`", "`../outside`"),
+                                        "path ../outside is outside the repository"),
+        "untracked path": (in_row(first, f"`{path0}`", "`target`"),
+                           "path target does not exist in the tracked tree"),
+        "no paths": (in_row(first, first["Paths"], "none"), f"{rid0}: no source path is named"),
+        "missing test target": (in_row(first, f"`{test0}`", f"`{test0}_missing`"),
+                                f"test target {test0}_missing does not exist"),
+        "bare test package": (in_row(first, f"`{test0}`", f"`{test0.split(':')[0]}`"),
+                              f"{test0.split(':')[0]} is not a package:test target"),
+        "no tests": (in_row(first, first["Tests"], "none"), f"{rid0}: no cargo test target is named"),
+        "missing example target": (in_row(with_example, f"`{example1}`", f"`{example1}_missing`"),
+                                   f"example target {example1}_missing does not exist"),
+        "non-example package": (in_row(with_package, f"`{package1}`", "`neuradix-cli`"),
+                                "neuradix-cli is not a runnable example package"),
+        "unknown commit": (in_row(first, sha0, "0" * 40), "is not in this clone"),
+        "short commit": (in_row(first, sha0, sha0[:10]),
+                         "needs exactly one full 40-character merge commit"),
+        "PR not merged by the commit": (in_row(first, f"[#{pr0}]({url0})", f"[#99999]({REPO_URL}/pull/99999)"),
+                                        "not a merge of PR ['99999']"),
+        "wrong PR link": (in_row(first, f"[#{pr0}]({url0})", f"[#{pr0}]({REPO_URL}/pull/99999)"),
+                          f"link for PR #{pr0} points at"),
+        "named PR merged later": (in_row(first, f"[#{pr0}]({url0})",
+                                         f"[#{pr0}]({url0}), [#{later}]({REPO_URL}/pull/{later})"),
+                                  f"PR #{later} has no merge in the history of {sha0[:10]}"),
+        "no evidence document": (in_row(first, f"]({doc0})", "]"), f"{rid0}: no evidence document is linked"),
+        "missing evidence document": (in_row(first, f"]({doc0}", "](does-not-exist.md"),
+                                      "evidence document does-not-exist.md is not a tracked Markdown file"),
+        "evidence directory": (in_row(first, f"]({doc0}", "](."),
+                               "evidence document . is not a tracked Markdown file"),
+        "missing anchor": (in_row(first, f"]({doc0})", f"]({doc0}#no-such-heading)"),
+                           "has no anchor #no-such-heading"),
+        "no CI run": (in_row(first, run0, "(no run)"), f"{rid0}: no CI run is cited"),
+        "unknown class": (in_row(first, f"| {first['Class']} |", "| Hardware-ready |"),
+                          "class 'Hardware-ready' is not an inventory class"),
+        "duplicate ID": (in_row(table[1], f"| {table[1]['ID']} |", f"| {first['ID']} |"),
+                         f"{rid0}: duplicate ID"),
+        "extra cell": (in_row(first, f"| {first['Not established']} |", f"| {first['Not established']} | x |"),
+                       "row has 11 cells"),
+        "indented row": (whole_row(first, " " + lines[row_line(first)]),
+                         "is not a '|'-delimited row"),
+        "row count": (text.replace(rows_marker, f"<!-- inventory-rows {len(table) + 1} -->"),
+                      "inventory-rows states"),
         "wrong count": (text.replace(stated, stated.replace("crates=", "crates=9", 1)),
                         "workspace counts stated"),
-        "unknown class": (in_table(f"| {first['Class']} |", "| Hardware-ready |"),
-                          "class 'Hardware-ready' is not in the register's vocabulary"),
-        "missing evidence document": (in_table(f"]({doc0}", "](does-not-exist.md"),
-                                      "evidence document does-not-exist.md does not exist"),
         "no rows": (head + "\n| " + " | ".join(COLUMNS) + " |\n|" + "---|" * len(COLUMNS) + "\n" + tail,
                     "the inventory has no rows"),
+        "markers missing": (text.replace(BEGIN, ""), "inventory markers missing or repeated"),
     }
+    if side_merge and side_pr:
+        named_row = next((r for r in table if f"[#{side_pr}]" in r["PR and merge commit"]), None)
+        if named_row is not None:
+            row_sha = SHA.findall(named_row["PR and merge commit"])[0]
+            mutations["merge into another branch"] = (
+                in_row(named_row, row_sha, side_merge),
+                f"commit {side_merge[:10]} is not on the first-parent history of HEAD")
+    # One mutation of the register rather than the inventory.
+    repos = {name: repo for name in mutations}
+    mutations["register vocabulary changed"] = (text, "the register's evidence vocabulary no longer defines")
+    repos["register vocabulary changed"] = dict(repo, vocabulary=repo["vocabulary"] - {"Supported"})
     failures = []
     for name, (mutated, expected) in mutations.items():
-        if mutated == text:
+        if mutated == text and repos[name] is repo:
             failures.append(f"mutation {name!r} changed nothing")
             continue
-        with tempfile.NamedTemporaryFile("w", suffix=".md", dir=os.path.dirname(os.path.abspath(path)),
-                                         delete=False, encoding="utf-8") as handle:
-            handle.write(mutated)
-        try:
-            problems, _ = check(handle.name, root)
-        finally:
-            os.unlink(handle.name)
+        problems, _ = check(mutated, base, repos[name])
         if not problems:
             print(f"self-test {name}: ACCEPTED")
             failures.append(f"mutation {name!r} was accepted")
@@ -223,6 +427,7 @@ def self_test(path, root):
             failures.append(f"mutation {name!r} was not rejected for {expected!r}")
         else:
             print(f"self-test {name}: rejected ({expected})")
+    print(f"self-test: {len(mutations) - len(failures)} of {len(mutations)} mutations rejected for their reason")
     return failures
 
 
@@ -231,18 +436,22 @@ def main():
         sys.exit(__doc__)
     path = sys.argv[1]
     root = run(["git", "rev-parse", "--show-toplevel"], ".").stdout.strip() or "."
-    problems, seen = check(path, root)
+    text = open(path, encoding="utf-8").read()
+    base = os.path.dirname(os.path.abspath(path))
+    repo = repository(root)
+    problems, seen = check(text, base, repo)
     for problem in problems:
         print(f"FAIL {problem}")
     if not problems:
-        crates, runnable, harness = seen["counts"]
+        packages, crates, runnable, harness = repo["counts"]
         print(
             f"PASS {seen['rows']} rows: {seen['paths']} paths, {seen['examples']} examples, "
-            f"{seen['tests']} tests, {seen['commits']} merge commits, {seen['documents']} documents; "
-            f"workspace {crates} crates, {runnable} runnable examples, {harness} cross-build harness"
+            f"{seen['tests']} tests, {seen['commits']} merge commits, {seen['documents']} evidence links; "
+            f"workspace {packages} packages: {crates} crates, {runnable} runnable examples, "
+            f"{harness} cross-build harness"
         )
     if len(sys.argv) == 3:
-        failures = self_test(path, root)
+        failures = self_test(text, base, repo)
         for failure in failures:
             print(f"FAIL {failure}")
         problems = problems + failures

@@ -25,7 +25,7 @@ Step counts measure how work is organised, not percentage complete.
 | M01.02 | Specify one measurable reference system | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: owner selection and approvals | Platform lead and test/control owner, to be named; product owner confirms | M01.03 |
 | M01.03 | Review the opportunity and start the evidence register | Built | Integrated on `main` at `41bc653` (PR #36) | Evidence pending: MI-1 to MI-8, and product-lead and product-owner review | Product owner, to be named | M02.01 |
 | M01 | Milestone decision | n/a | n/a | Open, decision pending; see the [decision record](../product/M01-Decision-Record.md) | Product owner, to be named | n/a |
-| M02.01 | WP-A01 · Reconcile what actually merged | Built | In review, branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
+| M02.01 | WP-A01 · Reconcile what actually merged | Built | In review, PR #37 | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -78,7 +78,7 @@ Python 3.13, pandoc and the pre-installed Chromium.
 
 **CI.** The `fmt • clippy • test • doc` job fails on `main` from `2624b59` onwards, for a reason
 unrelated to M01. The runner now uses Python 3.14, and the pinned `lz4==4.4.4` cannot be imported
-there, so the A06 fixture step fails. This branch fixes it, as the user requested. The fixture venv
+there, so the A06 fixture step fails. This branch fixes it (PR #36), as the user requested. The fixture venv
 alone now uses Python 3.13 through `actions/setup-python` with `update-environment: false`, and the
 other steps keep the runner's `python3`. Locally on 3.13 the following pass:
 
@@ -86,6 +86,9 @@ other steps keep the runner's `python3`. Locally on 3.13 the following pass:
 - `neuradix-record`, 80 tests.
 - `memory.py`.
 - `verify_export.py`.
+
+(Resolved: PR #36 merged this fix as `41bc653` on 15 December 2026, and main CI 49534770143
+passed; recorded in M02.01.)
 
 **Missing evidence:**
 
@@ -242,8 +245,8 @@ what each arrival changes.
 
 ## M02.01 · WP-A01 · Reconcile what actually merged
 
-Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, restarted from `main` at
-`41bc653` after PR #36 merged. No pull request was open at the start. M01 stays open.
+Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd` (PR #37), restarted from
+`main` at `41bc653` after PR #36 merged. No pull request was open at the start. M01 stays open.
 
 **Delivered:**
 
@@ -252,22 +255,26 @@ Recorded 15 December 2026 on branch `claude/modest-clarke-leqhcd`, restarted fro
   run and evidence class. It also holds the merged-PR ledger, the six development increments, the
   workspace counts, and the pending items that no row establishes.
 - `tools/ci/check_claim_inventory.py` and the CI job *Merged-state claim inventory*. The job checks
-  every row against the repository with the full history, and a self-test requires ten mutations
-  to be rejected, each for its own reason.
+  every row against the repository with the full history. A self-test requires 29 mutations to be
+  rejected, each for its own reason.
+- `crates/testkit/tests/architecture.rs`: the dependency-boundary test did not register
+  `neuradix-gateway`, so the existing check no longer fully applied. It now registers the gateway,
+  fails on an unregistered crate under `crates/`, and reads target-specific and dotted dependency
+  tables, with a parser test.
 - Reconciled current claims in `README.md`, `docs/README.md`, Capability Status, Plan v0.4, the
   embedded plan, the CLI specification and the four WP-A02 and Gate A notes. The nine documents
   listed under M01.02 no longer call WP-A02.5 proposed. Dated history was kept and, where needed,
-  pinned to its revision. One sentence each in the M01 reference-system specification and in
-  section 10 of the M01 decision record stated what this step changed, so both now say what
-  happened. Neither edit changes the M01 decision.
+  pinned to its revision. One sentence in the M01 reference-system specification stated what
+  this step changed, so it now says what happened; it changes no M01 decision. The M01 decision
+  record is unchanged, as its rule for later runs requires.
 
-Runtime behaviour is unchanged: no Rust source changed.
+Runtime behaviour is unchanged: the only Rust change is to a test.
 
 **Checks traced:** ACC-16, through WP-A01 (a maintainer can map each claim to a commit, example
 and test result). No other traced check is affected.
 
 **Verification.** Checks ran on the working tree based on `41bc653`, on Linux with Rust 1.94.1
-and Python 3.13.
+and Python 3.13, and were run again after the review fixes.
 
 | Check | Command or method | Expected | Result | Reviewer |
 |---|---|---|---|---|
@@ -275,14 +282,17 @@ and Python 3.13.
 | Workspace manifest | `cargo metadata --locked --no-deps --format-version 1` | 17 crates, 4 runnable examples, 1 harness, as at `af4e59f` | PASS, exit 0; 22 packages, 17, 4 and 1; members unchanged since `af4e59f` | Self |
 | Gateway example | `cargo run --locked -p neuradix-gateway --example reference_gateway` | Exit 0; telemetry only, simulated producer | PASS, exit 0; banner `host simulation: no board, no link session`; 5 delivered, 8 rejected; `result: all outcomes as expected` | Self |
 | Gateway refusal and tests | The same example with `foreign-manifest.json`; `cargo test --locked -p neuradix-gateway` | Exit 2; tests pass | PASS, exit 2; 24 passed | Self |
-| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | PASS, every mutation rejected for its reason | PASS: 33 rows, 128 paths, 25 examples, 85 tests, 33 merge commits, 33 documents; 10 of 10 mutations rejected | Self |
+| Inventory check | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | PASS, every mutation rejected for its reason | PASS: 33 rows, 138 paths, 27 examples, 88 tests, 33 merge commits; 29 of 29 mutations rejected, including a merge into another branch, an indented row and an empty Tests cell | Self |
 | Inventory check, shallow clone | The same check in a `--depth 1` clone | FAIL, not skip | FAIL as expected: each commit reported as not in this clone | Self |
 | Cited CI runs | Actions API for every run that the inventory and the changed lines cite | Each exists, passed, and ran on the revision the text names | PASS, 29 runs: 25 push runs on `main` for their merge commits and 4 runs on reviewed heads, which the text names as such | Self |
 | PR ledger | GitHub API for PRs #1 to #36, with `git log --first-parent` | Every merge commit matches | PASS; PR #6 merged into the development branch and reached `main` through PR #7 | Self |
 | Whitespace | `git diff --check` | No output | PASS | Self |
 | Links and anchors | Scripted check of relative targets and heading anchors in every tracked Markdown file | No new broken link | PASS for every touched file. 32 broken links already exist in the superseded Plan v0.1 and Specification v0.4 and v0.5 (missing figures); the count is the same before and after. | Self |
 | Privacy | Search of the diff for currency symbols, emails, names and URLs other than this repository's | None | PASS | Self |
-| Rust formatting, Clippy, tests and docs | Not run locally: no Rust source changed. CI runs them on the pull request. | n/a | NOT RUN | n/a |
+| Dependency-boundary test | `cargo test --locked -p neuradix-testkit --test architecture`, then with `neuradix-gateway` removed from the allow-list | 3 pass; the removal fails | PASS: 3 passed; with the entry removed, `every_workspace_crate_is_registered` fails naming `neuradix-gateway` | Self |
+| Rust formatting and Clippy | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS, both exit 0 | Self |
+| Workspace tests and docs | Run by the pull request's CI | Pass | See PR #37 CI | CI |
+| Content review of `be27b28` | Automated Claude reviewers with four lenses (base rows, A rows, reconciled text, checker and CI), each followed by an adversarial verifier | No blocker | 44 findings: 14 major, 30 minor, no blocker; none refuted, 10 corrected by the verifiers. All applied in this revision except the toolchain-install step, which is a follow-up below. The majors: the generated C++/Rust exchange was wrongly classed independently interoperable; the architecture test missed the gateway; record commands were said to verify integrity; `doctor` and `contract inspect` have no test; the class qualifiers were undefined; evidence outside named targets was unrecorded; and the checker skipped indented rows, empty cells, side-branch merges and unclassified packages. The decision-record edit broke its rule for later runs and was reverted. | Automated, not the Platform lead |
 | Independent Platform-lead review | Not yet requested | n/a | NOT RUN | Platform lead |
 
 **Missing evidence:** an independent Platform-lead review of the inventory rows and the
@@ -293,6 +303,10 @@ reconciled text. To rerun, check out the branch with its full history and run th
 - Stale current claims in other evidence documents: the WP-A04.1 to A04.4, A05, A06 and A08
   notes under `docs/implementation/`, eight RFCs under `docs/rfcs/` and the Manufacturing note.
   The WP-A04.4 note, for example, still lists A02 transport binding as remaining work.
+- No automated test covers `neuradix doctor` or `neuradix contract inspect` (row `BASE.CLI`).
+- The CI jobs install the pinned toolchain through `rustup show`, which rustup has deprecated for
+  installing; `rustup toolchain install` is the replacement. The new job follows the existing
+  pattern.
 - `rust-toolchain.toml` cites `docs/decisions/ADR-0001-toolchain-pin.md`; the file is
   `ADR-0001-toolchain-and-edition.md`.
 - The `crates/cli/src/exit.rs` doc comment says the CLI uses exit codes 0 to 3; `channel` and

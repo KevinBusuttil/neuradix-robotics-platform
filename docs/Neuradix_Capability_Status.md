@@ -1,6 +1,6 @@
 # Neuradix capability and evidence status
 
-**Updated for `main` at `41bc653` (PR #36, 15 December 2026), including the integrated WP-A02.1–A02.5 increments (PRs #26–#34) and the Gazebo-independent simulation requirement (PR #35), after the WP-A08 host (PR #20) and embedded (PR #22) actuator-permission and A04.4 generation-reservation (PR #24) increments.** The [merged-state inventory](implementation/WP-A01-Merged-State-Inventory.md) maps each active claim to its merge commit, paths, example and test. This register is the current
+**Updated for `main` at `41bc653` (PR #36, 15 December 2026), including the integrated WP-A02.1–A02.5 increments (PRs #26, #27 and #31–#34) and the Gazebo-independent simulation requirement (PR #35), after the WP-A08 host (PR #20) and embedded (PR #22) actuator-permission and A04.4 generation-reservation (PR #24) increments.** The [merged-state inventory](implementation/WP-A01-Merged-State-Inventory.md) maps each active claim to its merge commit, paths, example and test. This register is the current
 implementation record. Requirements and future work live in the
 [Specification v0.6](Neuradix_Robotics_Platform_Functional_Specification_v0.6.md)
 and [Implementation Plan v0.4](Neuradix_Implementation_Plan_v0.4.md).
@@ -103,7 +103,7 @@ six SDK tests, 88 command regressions, 307 workspace tests/doctests, two separat
 AVR checks, four examples, four independent no_std checks, formatting, Clippy
 and docs. Counts exclude repeated subprocess reports. Aggregate process-tree
 CPU/RSS, GPU limits, escaped-session containment, other OS qualification and
-deployment supervision remain open. Test-only fixes in PR #29 (`4cb20e9`), PR #30 (`e41715c`) and PR #36 (`41bc653`: kill-safe fixture counters and a Python 3.13 MCAP-fixture pin) change no worker behaviour. WP-A05/ACC-09 are partial; Gate A stays open.
+deployment supervision remain open. Test-only fixes in PR #29 (`4cb20e9`), PR #30 (`e41715c`) and PR #36 (`41bc653`: kill-safe fixture counters) change no worker behaviour. WP-A05/ACC-09 are partial; Gate A stays open.
 
 ## WP-A06 import and uncompressed writer integrated
 
@@ -128,6 +128,9 @@ PR #14 review follow-ups bound channel lookup work and reject incomplete statist
 the maintained parser's existing duplicate-key rejection has regression coverage.
 WP-A06/ACC-08 remain partial pending broader interchange/scale
 qualification. A04/A05 and Gate A retain their remaining acceptance criteria.
+PR #36 (`41bc653`) pins Python 3.13 for the independent MCAP fixture venv in CI,
+because the pinned `lz4==4.4.4` cannot be imported on 3.14; recording behaviour is
+unchanged.
 
 ## WP-A07 single-processor replay integrated
 
@@ -140,8 +143,8 @@ The executable example demonstrates unchanged-program agreement and changed-prog
 failure. The existing CLI still verifies record integrity. See
 [A07 evidence](implementation/WP-A07-Program-Replay-Runner.md).
 Pinned implementation CI 34380370682 passed: 346 workspace tests/doctests, 20 runtime tests/doctests, preserved A04/A05/A06 and independent MCAP checks, SDK, no_std and separate AVR conformance. WP-A07/ACC-07 remain partial; arbitrary graphs and closed-loop evidence are deferred.
-WP-A01's integrated baseline supplies the prerequisite, while its broader inventory
-remains partial. A04/A05/A06 and Gate A retain their open criteria.
+At PR #16, WP-A01's integrated baseline supplied the prerequisite while its broader
+inventory was partial; M02.01 later added the merged-state inventory. A04/A05/A06 and Gate A retain their open criteria.
 
 ## WP-A08 resolved identity and delayed feedback
 
