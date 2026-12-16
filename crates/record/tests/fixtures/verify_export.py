@@ -264,8 +264,9 @@ with tempfile.TemporaryDirectory() as directory:
         expect(result["output_bytes"], len(data), f"{variant}: output bytes")
         check_structure(data, variant)
         check_representative(read_all(out), variant)
-        # Records keep the source's data-section order, which differs between
-        # layouts (definitions inside chunks or before them); content may not.
+        # Records keep the source's data-section order. The four chunked
+        # variants give identical bytes; the unchunked one differs because its
+        # metadata follows the messages. Content may not differ.
         outputs[variant] = data
         exchange.append({"variant": variant, "outcome": "independent reader agrees",
                          "output_bytes": len(data), "skipped_auxiliary": result["skipped_auxiliary"],

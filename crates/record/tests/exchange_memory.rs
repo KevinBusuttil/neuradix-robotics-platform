@@ -1,14 +1,20 @@
-//! M02.09: constrained memory is an explicit refusal, never an abort.
+//! M02.09: the importer's fallible reservations refuse explicitly under a
+//! memory budget.
 //!
 //! A budgeted global allocator refuses any allocation that would take this
 //! process's live heap more than a set amount above where it stood when the
-//! budget was armed, and records the peak. Each of the importer's reservations
-//! that grows with the input must then fail with an
-//! [`std::io::ErrorKind::OutOfMemory`] I/O error and return nothing partial:
-//! the archive's copies, a decoded LZ4 chunk, a schema and the legacy
+//! budget was armed, and records the peak. Each fallible reservation must then
+//! fail with an [`std::io::ErrorKind::OutOfMemory`] I/O error and return
+//! nothing partial: the archive's payload and index copies and its message and
+//! auxiliary lists, a decoded LZ4 chunk, a new schema's data and the legacy
 //! projection's record list. A message index and a repeated schema are never
-//! copied beyond what is kept. Workloads are built before the budget
-//! is armed, and the tests run one at a time because the budget is global.
+//! copied beyond what is kept. Other allocations are still infallible (the
+//! vendor parser's read buffer and parsed records, the `lz4` crate's decoder
+//! buffer, and this crate's definition and metadata maps): each ceiling here
+//! leaves room for them, because refusing one aborts the process. They are
+//! residuals in WP-A06-MCAP-Exchange-Qualification.md. Workloads are built
+//! before the budget is armed, and the tests run one at a time because the
+//! budget is global.
 //!
 //! liblz4's own allocations use the C allocator and are not seen here. Their
 //! mapping to the same error is unit-tested on liblz4's error text; under the

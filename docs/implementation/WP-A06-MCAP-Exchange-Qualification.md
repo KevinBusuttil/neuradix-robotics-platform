@@ -19,7 +19,10 @@ importer, the streaming writer and the native reader it builds on are described 
   workloads' `expected.json`: the expected content is the generator's, never Neuradix's.
 - **Reader:** the same package's `StreamReader` with CRC validation on, plus the scripts' own
   `struct` and `zlib` checks of record framing, footer offsets and the data and summary CRCs.
-- Neither shares code with Neuradix or with the Rust `mcap` 0.25.0 parser that Neuradix uses.
+- Neither shares code with Neuradix or with the Rust `mcap` 0.25.0 parser that Neuradix uses,
+  except one codec: LZ4 is coded on both sides by the reference liblz4 (1.9.4 in Python `lz4`
+  4.4.4, 1.10.0 in Neuradix's `lz4-sys`). The Rust tests' own chunk parse in `exchange.rs` also
+  uses the same `lz4` crate as Neuradix; their expected content comes from `representative.json`.
   Every message is compared field by field, and with a SHA-256 digest over every message in file
   order: `<HIQQQ>` (channel, sequence, log time, publish time, length), then the payload.
 
@@ -53,7 +56,7 @@ and LZ4 chunks.
 | Unknown schema encodings and message encodings | Kept opaquely, byte for byte, in the archive and the round trip |
 | Schemaless channels, channels with no messages, empty metadata | Kept |
 | Message indexes, chunk indexes, Statistics, summary offsets | Kept opaquely in the archive with their ordinals; not copied by the round trip, whose writer computes its own Statistics. A message index is checked for structure by the preflight and kept as its wire bytes, never expanded into entries |
-| Zstandard or any compression other than LZ4 | Refused with `UnsupportedMcap`, before any message event |
+| Zstandard or any compression other than LZ4 | Refused with `UnsupportedMcap` at the first such chunk. Messages before it have been delivered provisionally; in the fixture every chunk is Zstandard, so none is |
 | Attachments, attachment indexes, unknown or private opcodes, nested chunks | Refused, as in [bounded MCAP import](WP-A06-Bounded-MCAP-Import.md#parser-and-supported-profile) (`tests/import.rs`) |
 | Any foreign profile in `replay run`, `explain command`, `studio timeline`, `studio series` and `record export` | Refused by the legacy projection: "legacy Recording cannot preserve this archive" |
 
@@ -74,14 +77,19 @@ and LZ4 chunks.
 
 Accepted flips by record, for the two fixtures without a data CRC: header 17, chunk 43, message
 index 3,120 and metadata 88 in `representative-lz4-default-crc`; header 17, chunk 43 and metadata
-88 in `representative-lz4-streamed`. No accepted flip changes a message, schema or channel. An
-unchunked file written with `enable_crcs=False` has no checksum at all; nothing can detect a flip
-in it, and it is not a fixture.
+88 in `representative-lz4-streamed`. No accepted flip changes a message, schema or channel: in
+these chunked fixtures every message and definition is inside a chunk and covered by its chunk
+CRC. Outside chunks only the data CRC covers a record, and the official writer omits it by default
+(`enable_data_crcs=False`, whatever `enable_crcs` says). In a file from its default unchunked mode
+a flipped payload byte is therefore accepted and the changed message delivered; this was checked
+by hand during review and is not a fixture. The unchunked fixture is written with a data CRC.
 
 **No silent message loss** therefore holds relative to what the file records. Neuradix delivers
-every message the file contains, in order, or refuses the file. Where the file carries a data CRC
-or Statistics, a missing or changed message is refused. Where it carries neither, no reader can
-tell that a chunk is missing, and Neuradix reports exactly the messages present.
+every message the file contains, in order, or refuses the file. A changed message is refused where
+a chunk CRC or the data CRC covers it. A missing message or chunk is refused where the file carries
+the data CRC or Statistics. Statistics only count, so they cannot reveal a changed message. Where a
+file carries neither, no reader can tell that a chunk is missing, and Neuradix reports exactly the
+messages present.
 
 ## Limits by use
 
@@ -96,9 +104,10 @@ provisional until the import returns `Ok`.
 ### Archive (`McapArchive::from_reader`)
 
 Memory grows with the file up to the retained-bytes cap (default 64 MiB, up to 1 GiB), which
-charges each payload plus 512 bytes per object. Copies are reserved fallibly: if the host refuses
-memory, the import returns `Io(OutOfMemory)` and no partial archive. The legacy projection's record
-list is reserved the same way.
+charges each payload plus 512 bytes per object. Payload and index copies and the message and
+auxiliary lists are reserved fallibly: if the host refuses memory for one of them, the import
+returns `Io(OutOfMemory)` and no partial archive. The legacy projection's record list is reserved
+the same way. Other allocations can still abort the process; see [Residuals](#residuals).
 
 ### UI queries (`record inspect` and Studio inspection)
 
@@ -109,7 +118,7 @@ materialize the whole archive first and only then refuse a foreign file, so a re
 the retained cap. At the default cap a Neuradix-profile file holds about 78,000 command-lineage
 records (about 860 accounted bytes each), and at most 131,072 messages of any size, because of the
 512-byte charge per object. Query results are bounded only through that cap: `studio series`
-builds its whole report in memory (about 145 MiB peak at 70,393 points, below).
+builds its whole report in memory (about 142 MiB peak, 145,180 KiB, at 70,393 points, below).
 
 ## Round trip
 
@@ -118,8 +127,9 @@ The `mcap_export roundtrip` example streams any supported file through `import_m
 reader then finds, for each of the five supported fixtures: the source profile; the library
 `neuradix-record/0.0.1`; every schema, channel and metadata record; every message, in file order,
 with the generator's digest; Statistics with the right counts and times; and valid data and summary
-CRCs. The five outputs are 7,459 bytes each. Their record order follows each source's data section,
-so their bytes differ. Source message indexes, chunk indexes, Statistics and summary offsets are
+CRCs. The five outputs are 7,459 bytes each, with records in each source's data-section order. The
+four chunked variants give identical bytes; the unchunked one differs because its metadata follows
+the messages, while the chunked writer emits it before the last chunk. Source message indexes, chunk indexes, Statistics and summary offsets are
 not copied (counted in the example's `skipped_auxiliary`).
 
 This generic round trip is library API only. The CLI's supported export is `record export`, which
@@ -141,22 +151,32 @@ refused with a `WriteLimit` before finishing; widen `McapWriteLimits` for such f
 ## Constrained memory and failed finalisation
 
 - **Rust allocations:** `exchange_memory.rs` replaces the global allocator with one that refuses
-  allocations beyond a ceiling and records the peak. Archive payload copies, the archive's message
-  list, a decoded LZ4 chunk, a schema and the projection's record list each fail with
-  `Io(OutOfMemory)`. Streaming the same input under the same ceiling sees every message. A 16 MiB
+  allocations beyond a ceiling and records the peak. Archive payload and index copies, the
+  archive's message and auxiliary lists, a decoded LZ4 chunk, a new schema's data and the
+  projection's record list each fail with `Io(OutOfMemory)`. Streaming the same input under the same ceiling sees every message. A 16 MiB
   message index peaks at the record plus 25 KB when streamed and at two copies plus 26 KB in the
   archive; a 4 MiB schema repeated four times is held once, beside the reader's buffer.
 - **Whole processes under an address-space cap (`RLIMIT_AS`):** `memory.py` runs the importer
-  example from its start-up floor upwards. Every cap ends in a complete success with the
-  generator's digest, or in an explicit out-of-memory refusal. liblz4's own allocation failure is
+  example on each workload at a list of whole-MiB caps from its start-up floor upwards. From
+  floor + 3 MiB every sampled cap ended in a complete success with the generator's digest, or in
+  an explicit out-of-memory refusal. liblz4's own allocation failure is
   reported as the same `OutOfMemory`: the mapping is unit-tested on liblz4's error text, and in gdb
   the `dense-lz4` refusal at 6 MiB came through it. Whether a whole-MiB cap lands where liblz4
-  itself runs out depends on binary layout, so the sweep does not test it dependably. The one exception is a window of 3 MiB above the start-up
-  floor, where an infallible allocation outside this crate may abort the process. The harness
-  admits there only Rust's "memory allocation of N bytes failed" with N at most the record cap plus
-  64 KiB; it cannot tell which allocation failed. The aborts observed were at 5 and 6 MiB (floor 5)
-  for the 1 MiB raw-chunk workload and for `index-at-cap`, a file whose one message index fills the
-  2 MiB record cap. From floor + 3 MiB any abort fails the check. The CLI's `record inspect` is
+  itself runs out depends on binary layout, so the sweep does not test it dependably. Below
+  floor + 3 MiB the harness admits Rust's "memory allocation of N bytes failed" with N at most the
+  record cap plus 64 KiB; it cannot tell which allocation failed. The aborts observed there were at
+  5 and 6 MiB (floor 5) for the 1 MiB raw-chunk workload, for `index-at-cap`, a file whose one
+  message index fills the 2 MiB record cap, and for the incompressible LZ4 workload (streamed and,
+  for the first two, archived). From floor + 3 MiB any abort fails the check.
+- **The window is not a bound.** It holds for these workloads at the sampled caps. Allocations
+  that cannot fail explicitly (see [Residuals](#residuals)) can abort the process at a higher cap
+  in a file shaped differently. The vendor read buffer grows only when a record is larger than any
+  before it. A file with a late large record therefore makes it grow after the archive has filled
+  most of the cap. Found by the documentation review: an official-writer file of 600 messages of
+  60,000 bytes in 64 KiB raw chunks followed by 30 more in one 1.8 MB chunk (37.9 MB). Run through
+  `mcap_import_memory archive`, it was refused with `OutOfMemory` at 34 to 38 MiB, aborted at
+  39 MiB ("memory allocation of 262348 bytes failed") and 40 MiB (2,098,784 bytes), was refused at
+  41 and 42 MiB and succeeded from 43 MiB. This is recorded as a failed check and a residual. The CLI's `record inspect` is
   swept the same way from its own floor (11 MiB): `rep-lz4-8mib` never aborts, and `index-at-cap`
   aborts at 11 and 12 MiB in the vendor parser's read buffer (`RwBuf::tail_with_size` from
   `LinearReader::insert`, seen in gdb), is refused at 13 and 14 MiB and succeeds from 15 MiB.
@@ -166,10 +186,10 @@ refused with a `WriteLimit` before finishing; widen `McapWriteLimits` for such f
   and the report's (64 and 128 MiB here, where `studio timeline` succeeded) it aborts with SIGABRT and
   writes nothing. A failed
   `record export` leaves its destination as it was, with no partial file.
-- **Failed finalisation:** a sink that fails after N bytes never produces a file the independent
-  reader accepts, for every N below the export's length (440 sampled offsets in
-  `verify_export.py`, every offset in `exchange.rs`). At N equal to the length, every byte reached
-  the sink but the final flush failed: the export reports the failure, and its caller must discard
+- **Failed finalisation:** a sink that fails after N bytes, for N below the export's length, leaves
+  a partial file that is rejected. The official reader rejected each of the 438 such N among the
+  440 sampled in `verify_export.py`; Neuradix's own importer rejects every N in `exchange.rs`. At
+  N equal to the length, every byte reached the sink but the final flush failed: the export reports the failure, and its caller must discard
   the file. `mcap_export roundtrip` deletes it. A failed import never finishes an export.
 
 ## Measurements
@@ -218,13 +238,14 @@ against a 12 MiB allowance for growth. Release builds and other platforms were n
 |---|---|---|
 | Message-index arrays are bounded by the record cap, not the per-map entries cap. A chunk with more than 4,096 messages of one channel was refused at the default cap, and with more than 65,536 at any setting; both are now accepted within the record cap | Producers of dense chunks, which were refused | None |
 | A message index whose length is not a multiple of 16 bytes is refused as malformed by the preflight | None: the vendor parser refused it too | None |
-| A message index is no longer parsed into entries after the preflight; the event and archive record are unchanged | None | None |
+| A message index is no longer parsed into entries after the preflight; its event and archive record keep the same bytes | None | None |
+| A message index is no longer charged 128 bytes per entry. `McapArchive::retained_bytes()`, each event's `accounted_bytes` and `record inspect`'s `retainedBytes` are lower for a file with message indexes (`representative-lz4`: 92,818 before, 85,138 now), and the retained cap admits correspondingly more | Scripts that compare `retainedBytes` or `accounted_bytes` | Expect the lower figure |
 | A record over the record cap is `ImportLimit { kind: "record bytes" }`, not `Mcap("... length exceeds limit")`. This includes a length above the 64 MiB ceiling and a long DataEnd or Footer: MCAP lengths are u64 and records may be extended, so none is malformed in itself | Code or scripts that matched the old message | Match the limit |
 | An LZ4 chunk that advertises more than its blocks can hold is refused as malformed before its output is reserved, and one that decodes short is malformed, not `Io(UnexpectedEof)` | Code that matched the I/O error | Match the malformed-input error |
 | A repeated schema is compared in place; a new one is copied after its charge is admitted | None | None |
-| A refused allocation for a schema, in the archive, a decoded LZ4 chunk or the projection is `Io(OutOfMemory)`, not an abort | Callers under memory limits | Handle the I/O error |
+| A refused allocation for a new schema's data, the archive's payload and index copies or its message and auxiliary lists, a decoded LZ4 chunk or the projection's record list is `Io(OutOfMemory)`, not an abort | Callers under memory limits | Handle the I/O error; other allocations can still abort (see [Residuals](#residuals)) |
 
-No stored data, CLI behaviour within the limits, or no_std crate changes.
+No stored data or no_std crate changes. Within the limits, the CLI's only change is the lower `retainedBytes`.
 
 ## Tests and how to rerun
 
@@ -243,17 +264,25 @@ and *Legacy scalar recording migration regressions and bounded CLI* steps.
 
 ## Residuals
 
-- Allocations outside this crate are infallible: the vendor parser's read buffer and its parsed
-  strings, maps and vectors (each bounded by the record cap, maps also by the entries cap), and the
-  `lz4` crate's 32 KiB decoder buffer. A process under an address-space cap within about 3 MiB of
-  its start-up floor may abort in one of them.
+- Some allocations are infallible. Outside this crate: the vendor parser's read buffer, which
+  grows to the largest record seen up to the record cap, its parsed strings, maps and vectors
+  (bounded by the record cap, maps also by the entries cap), and the `lz4` crate's 32 KiB decoder
+  buffer, allocated for every LZ4 chunk. Inside this crate: the definition, metadata and
+  per-channel-count maps, metadata names, and the projection's manifest parse and channel maps,
+  bounded by the state and count budgets. Under an address-space cap any of them can abort the
+  process. For the workloads measured that happened only within 3 MiB of the start-up floor. In a
+  file whose largest record comes late it happened at 39 and 40 MiB, far above the floor
+  (above). A proposed follow-up allocates the read buffer at its largest size before the first
+  record, behind a fallible check. That costs about the record cap in resident memory per import
+  and needs review.
 - The CLI's work after loading is not fallible: `studio series` can abort under a cap that the
   load fits in. Its report is bounded only through the retained cap. A points cap or a streamed
   report for Studio is open, as M02.08 recorded.
 - Studio, replay, explain and export accept only the Neuradix profile, and refuse a foreign file
   only after materializing it.
-- A file with neither a data CRC nor Statistics cannot reveal a removed chunk to any reader. Header
-  and out-of-chunk metadata are protected only by the data CRC.
+- A file with neither a data CRC nor Statistics cannot reveal a removed chunk to any reader.
+  Records outside chunks (messages, definitions, metadata and the header) are protected only by the
+  data CRC, which the official writer omits by default.
 - Only uncompressed and LZ4 chunks are supported. Measurements are debug builds on one Linux host.
   The fixtures and workloads are synthetic, not recordings from a customer system.
 

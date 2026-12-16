@@ -1,6 +1,8 @@
 //! Decode exactly one validated LZ4 frame into a pre-sized bounded output.
 //! The output buffer is reserved fallibly and liblz4's own refused allocations
-//! are mapped to the same error: running out of memory is an explicit refusal.
+//! are mapped to the same error, so running out of memory in either is an
+//! explicit refusal. The `lz4` crate's 32 KiB decoder buffer is still
+//! allocated infallibly, once per chunk.
 use super::preflight::Cursor;
 use super::{malformed, out_of_memory};
 use crate::{RecordError, Result};

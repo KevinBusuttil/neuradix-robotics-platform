@@ -32,7 +32,8 @@ fn malformed(message: &str) -> RecordError {
 fn vendor(error: mcap::McapError) -> RecordError {
     RecordError::Mcap(error.to_string())
 }
-/// An allocation the host refused: an explicit refusal, never an abort.
+/// An allocation the host refused, reported as an explicit refusal instead of
+/// an abort. Only the reservations that call this are covered.
 pub(crate) fn out_of_memory() -> RecordError {
     RecordError::Io(std::io::Error::from(std::io::ErrorKind::OutOfMemory))
 }

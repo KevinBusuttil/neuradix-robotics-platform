@@ -126,11 +126,18 @@ may be extended, so no length is malformed in itself. A repeated schema
 is compared in place, and a new one is copied only after its charge is admitted.
 An LZ4 chunk that advertises more than its blocks can hold is refused before its
 output is reserved, and one that decodes short is malformed. A refused
-allocation for a schema, an archive copy, a decoded LZ4 chunk (including
-liblz4's own) or the legacy projection is `Io(OutOfMemory)`, not an abort.
+allocation for a new schema's data, an archive payload or index copy, the
+archive's message and auxiliary lists, a decoded LZ4 chunk (including liblz4's
+own) or the legacy projection's record list is `Io(OutOfMemory)`, not an abort.
+Other allocations can still abort under a memory cap: the vendor read buffer,
+the `lz4` crate's decoder buffer and the definition maps (see the qualification
+note's residuals). A message index's retained charge no longer includes 128
+bytes per entry, so `retained_bytes()` and `record inspect`'s `retainedBytes`
+are lower for files that carry indexes.
 
 Retained charges are wire body bytes + 512 bytes per semantic object + 128 bytes
-per map/array entry (message-index arrays excepted), plus the copied metadata-name key, before copying into the archive. Definitions have a separate
+per map/array entry (message-index arrays excepted since M02.09), plus the
+copied metadata-name key, before copying into the archive. Definitions have a separate
 persistent budget; named metadata consumes it too. The allowances cover object,
 tree-node and vector-growth storage for the qualified host workload; allocator,
 parser, temporary definition copies and native decoder overhead remain separate.

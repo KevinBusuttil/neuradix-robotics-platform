@@ -42,7 +42,8 @@ This is container interoperability evidence, not decoded ROS interoperability.
 The optional memory files carry 8 or 128 MiB of 64 KiB messages in roughly 1 MiB
 LZ4 chunks, without growing indexes. Since M02.09 `--memory` also writes four-channel
 representative workloads (`rep-lz4-8mib`, `rep-lz4-128mib`, `rep-raw-128mib`,
-`rep-zstd-128mib`), 200,000 tiny messages in one channel (`dense-lz4`), a file
+`rep-zstd-128mib`, and `rep-lz4-incompressible-32mib`, whose every payload is its
+own SHAKE-256 stream), 200,000 tiny messages in one channel (`dense-lz4`), a file
 built with `struct` whose one message index fills the importer example's 2 MiB
 record cap (`index-at-cap`), corrupt, truncated and bad-length copies of
 `rep-lz4-128mib`, and `expected.json` with each
@@ -50,12 +51,14 @@ workload's message count, per-channel counts and digest. `memory.py` measures th
 importing child using Linux `/usr/bin/time`, excluding fixture generation. Each
 child has a 30-second timeout; the CI wrapper adds an outer timeout. Budgets: 64 MiB
 peak RSS for streaming and its refusals and 192 MiB for 128 MiB materialization;
-streaming growth between workloads must be at most 12 MiB. Every success must
-reproduce the generator's digest. The script then sweeps address-space caps
+streaming growth between workloads must be at most 12 MiB. Every importer success
+must reproduce the generator's digest, and every CLI success its record and
+per-channel counts. The script then sweeps address-space caps
 (`RLIMIT_AS`) and, with `--cli NEURADIX`, measures the CLI's MCAP queries (96 MiB
 for a refusal at the default import limits). Within 3 MiB of each binary's
 measured start-up floor, and only there, an abort by an infallible allocation no
-larger than the record cap plus 64 KiB is recorded instead of failing. See the
+larger than the record cap plus 64 KiB is recorded instead of failing. That window
+is observed for these workloads at the sampled caps, not a bound for every file. See the
 [A06 evidence](../../../../docs/implementation/WP-A06-Bounded-MCAP-Import.md) and the
 [exchange qualification](../../../../docs/implementation/WP-A06-MCAP-Exchange-Qualification.md)
 for actual measurements and their limitations.
@@ -83,7 +86,9 @@ lockfile need no additions. The Rust writer is mcap 0.25.0 (default features off
 
 Since M02.09 it also round-trips every representative fixture through `mcap_export roundtrip`,
 checks that the Zstandard one is refused with no output, and makes the export's sink fail after N
-bytes for 440 sampled N, requiring the official reader to reject every partial file. With
+bytes for 440 sampled N: the official reader must reject each of the 438 partial files
+below the export's length, the export must report the failed final flush at its full
+length, and one N beyond it must succeed. With
 `--workloads DIR` it round-trips `rep-lz4-128mib` and compares the official reader's digest with
 the generator's; with `--cli NEURADIX` it writes a native recording itself and checks
 `neuradix record export` against the documented mapping.

@@ -8,19 +8,26 @@ by `generate.py --memory`, and NEURADIX the CLI binary for the UI-query runs.
 Budgets are declared here, before measurement. Every run records its workload,
 mode, outcome, peak resident memory and budget in MCAP_MEMORY_EVIDENCE.
 
-- A success must reproduce the independent generator's message count,
-  per-channel counts and message digest (expected.json), so no message is lost
-  silently.
-- A refusal must exit 1 with the named error and print no RESULT line.
+- An importer success must reproduce the independent generator's message
+  count, per-channel counts and message digest (expected.json), so no message
+  is lost silently. The CLI reports counts, not payloads, so a CLI success is
+  checked by its record count and per-channel counts.
+- A refusal must exit 1 with the named error and print no RESULT line; the
+  example's bounded-reject and decoded-reject modes assert the error
+  themselves and exit 0.
 - An abort or any other signal is always a failure.
 
-The address-space sweep runs the same workloads under RLIMIT_AS. From 3 MiB
-above the binary's own start-up floor, every cap must end in a full, correct
-success or in an explicit out-of-memory refusal. Below that, an abort by an
-infallible allocation no larger than the record cap plus 64 KiB is recorded
-instead; the harness cannot tell which allocation it was, so the in-process
-budgeted-allocator tests (`exchange_memory.rs`) carry the per-allocation
-evidence. The floors are measured first and recorded.
+The address-space sweep runs the same workloads under RLIMIT_AS at the listed
+caps. From 3 MiB above the binary's own start-up floor, every sampled cap must
+end in a full, correct success or in an explicit out-of-memory refusal. Below
+that, an abort by an infallible allocation no larger than the record cap plus
+64 KiB is recorded instead; the harness cannot tell which allocation it was,
+so the in-process budgeted-allocator tests (`exchange_memory.rs`) carry the
+per-allocation evidence. The floors are measured first and recorded. The
+window holds for these workloads only: the vendor read buffer grows, without a
+fallible reservation, for a record larger than any before it, so a file whose
+largest record comes late can abort far above the floor (residuals in
+WP-A06-MCAP-Exchange-Qualification.md).
 
 Every check exits non-zero when it fails, also under `python -O`.
 """
@@ -195,9 +202,9 @@ def floor_mib(argv, accept):
 
 
 # Rust's message for an infallible allocation it could not make. Only an
-# allocation no larger than the record cap plus 64 KiB is exempt below the
-# floor: the vendor parser's buffer for the next record and the lz4 crate's
-# frame buffers. A larger one, or any other signal, always fails.
+# allocation no larger than the record cap plus 64 KiB is exempt, and only
+# below floor + 3 MiB: the vendor parser's buffer for the next record and the
+# lz4 crate's frame buffers. A larger one, or any other signal, always fails.
 VENDOR_ABORT = re.compile(r"memory allocation of (\d+) bytes failed")
 RECORD_CAP = 2 << 20  # the importer example's record cap
 CLI_RECORD_CAP = 4 << 20  # McapImportLimits::default(), which the CLI uses
@@ -247,8 +254,9 @@ def sweep(label, argv, workload, caps, refusal, start, abort_below=0, must_succe
 
 # The importer's start-up floor: an empty input is a prompt explicit error.
 # The vendor parser's read buffer grows up to the record cap (2 MiB here)
-# without a fallible reservation, so up to 3 MiB above the start-up floor a
-# cap may abort there; from that point on an abort is a failure.
+# without a fallible reservation, so for these workloads a cap up to 3 MiB
+# above the start-up floor may abort there; from that point on an abort fails
+# the check.
 floor = floor_mib([binary, "stream", "/dev/null"], lambda code: code == 1)
 abort_below = floor + 3
 print(f"importer start-up floor: {floor} MiB address space; aborts fail from {abort_below} MiB")
