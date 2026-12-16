@@ -1,7 +1,8 @@
 # WP-A04: Reserved permissions from the first live grant
 
-**Status:** built in milestone step M02.05 on branch `claude/modest-clarke-leqhcd`, based on `main`
-at `01ea453` (the PR #45 merge). In review; not integrated. Software only: no board, store hardware
+**Status:** built in milestone step M02.05, based on `main` at `01ea453` (the PR #45 merge), and
+integrated on `main` at `da84f66` ([PR #46](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/46));
+`main` CI run 49768808183 passed. The independent Embedded review is pending. Software only: no board, store hardware
 or physical response is involved. WP-A04 stays partial. Proposed owner: Safety/runtime. Proposed
 independent reviewer: Embedded ([M01 decision record, section
 7](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages)).

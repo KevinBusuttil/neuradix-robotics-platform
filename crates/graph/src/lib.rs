@@ -27,6 +27,9 @@
 //!
 //! Valid reports expose a versioned declared identity. Registry validation also
 //! exposes a resolved schema/layout/configuration identity; invalid graphs have neither.
+//! A report with a resolved identity also lists its [`DeclaredActuatorPath`]s:
+//! the declared command edges into actuators, as evidence for trusted setup
+//! to compare with a reviewed deployment. They grant nothing.
 //!
 //! # Example
 //!
@@ -76,6 +79,8 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod actuator_path;
+pub use actuator_path::DeclaredActuatorPath;
 pub mod delay;
 pub use delay::ConnectionDelay;
 pub mod configuration;

@@ -55,6 +55,11 @@ jobs:
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-safety --test actuator
           timeout --signal=TERM --kill-after=5s 30s cargo run --locked -p neuradix-safety --example guarded_actuator
 
+      - name: Graph-bound actuator binding regressions
+        run: |
+          timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-actuator-binding
+          timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-testkit --test architecture
+
       - name: Embedded actuator permission regressions and example
         run: |
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-embedded-core -p neuradix-example-embedded-actuator-target

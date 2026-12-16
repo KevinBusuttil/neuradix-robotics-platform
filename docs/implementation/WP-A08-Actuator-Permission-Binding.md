@@ -221,6 +221,9 @@ integrated through PR #22 (see [embedded permission evidence](WP-A08-Embedded-Ac
 `ExecutionMode` moved to command-core in that change and remains re-exported from
 this module. Durable generation reservation for both boundaries is integrated in
 [WP-A04.4](WP-A04.4-Generation-Reservation.md) (PR #24); a qualified board store remains open.
+M02.06 (in review) adds the trusted path from a reviewed, resolved deployment graph to this
+adapter: [WP-A08 graph-bound authority](WP-A08-Graph-Bound-Authority.md). Graph execution and
+scheduling remain with WP-B07.
 
 Manufacturing's integration note is a consumer requirement, not a live task API.
 This does not implement its task authentication, durable outcomes, networking,
