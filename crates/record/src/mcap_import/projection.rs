@@ -1,5 +1,5 @@
 //! Explicit compatibility boundary for the historical one-timestamp container.
-use super::{McapArchive, malformed};
+use super::{McapArchive, malformed, out_of_memory};
 use crate::{McapRecording, RawRecord, RecordError, RecordingManifest, Result};
 use neuradix_time::{ClockDomain, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,7 +73,11 @@ impl McapArchive {
         if schemas.len() != summary.schemas.len() {
             return Err(unsupported());
         }
-        let mut records = Vec::with_capacity(self.messages.len());
+        // Payloads move; only the record vector is new, reserved fallibly.
+        let mut records = Vec::new();
+        records
+            .try_reserve_exact(self.messages.len())
+            .map_err(|_| out_of_memory())?;
         for message in self.messages {
             if message.log_time != message.publish_time {
                 return Err(unsupported());

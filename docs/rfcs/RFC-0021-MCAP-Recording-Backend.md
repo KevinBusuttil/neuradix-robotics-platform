@@ -4,7 +4,7 @@
 - Authoritative plan: [Implementation Plan v0.4](../Neuradix_Implementation_Plan_v0.4.md)
 - Crate: `neuradix-record`; CLI: `record inspect`, `record export`
 - Related: [RFC-0015](RFC-0015-Recording-and-Deterministic-Replay.md)
-- Evidence: [bounded import](../implementation/WP-A06-Bounded-MCAP-Import.md), [bounded writer](../implementation/WP-A06-Bounded-MCAP-Writer.md)
+- Evidence: [bounded import](../implementation/WP-A06-Bounded-MCAP-Import.md), [bounded writer](../implementation/WP-A06-Bounded-MCAP-Writer.md), [exchange qualification](../implementation/WP-A06-MCAP-Exchange-Qualification.md) (M02.09, in review)
 
 ## Problem and decision
 
@@ -54,8 +54,8 @@ strict conversion. `from_reader` permits explicit validated limits. Existing
 Neuradix recordings within those limits preserve their manifests and replay
 digests. MCAP inspect uses bounded File input and exposes generic metadata;
 unsupported legacy digest conversion is reported as null. Replay/explain/export
-reject unrepresentable conversion. Native loading is unchanged here; the RFC-0015
-A06 amendment (Proposed, M02.08) bounds it separately.
+reject unrepresentable conversion. Native loading is unchanged here; M02.08 (integrated,
+PR #49) bounds it separately, and its RFC-0015 A06 amendment is Proposed.
 
 `McapStreamWriter<Write>` wraps the same pinned maintained implementation, with
 chunks, seeking and indexes disabled. `McapWriteLimits` privately validates output
@@ -107,6 +107,11 @@ container exchange: uncompressed records/chunks and LZ4, with complete schemas,
 metadata and separate source/log times. Timed adversarial tests and Linux peak-RSS
 workloads check declared bounds. Local round-trips remain compatibility evidence.
 The evidence document records exact verification and unsupported platforms.
+M02.09 (in review) adds representative multi-channel profiles, the official
+reader of a full round trip, a detection matrix for the CRC and Statistics a file
+carries, constrained-memory and failed-finalisation checks and separate streaming,
+archive and UI-query limits. Message-index arrays are bounded by the record cap
+rather than the map-entries cap; exact limits stay in the evidence.
 
 ## Remaining acceptance and safety
 

@@ -1,7 +1,8 @@
 # WP-A06: Bounded native recording reads
 
-**Status:** built in milestone step M02.08, in review on branch `claude/modest-clarke-leqhcd`. Not
-integrated. The independent Runtime/test review is pending. Host software only. WP-A06 and ACC-08
+**Status:** built in milestone step M02.08 and integrated on `main` at `a9ee98e` (PR #49); its
+[`main` CI 49888961616](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/49888961616)
+passed. The independent Runtime/test review is pending. Host software only. WP-A06 and ACC-08
 stay partial: M02.09 qualifies independent MCAP exchange. Proposed owner: Data/recording. Proposed
 independent reviewer: Runtime/test ([M01 decision record, section
 7](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages)).
@@ -196,8 +197,9 @@ host the refusals peaked at 7.9 MiB (8,044 KiB) and the small successes after th
 - Reports for a manifest at its cap are large: `record inspect` and `studio timeline` print every
   listing, about 129,000 entries here.
 - MCAP input keeps the import budgets of WP-A06's bounded import; MCAP from a pipe still fails.
-- The independent reader of M02.09, broader interchange and scale qualification under ACC-08 and
-  the independent Runtime/test review remain.
+- The independent reader of M02.09 (in review; see
+  [MCAP exchange qualification](WP-A06-MCAP-Exchange-Qualification.md)), broader interchange and
+  scale qualification under ACC-08 and the independent Runtime/test review remain.
 
 ## Verification
 

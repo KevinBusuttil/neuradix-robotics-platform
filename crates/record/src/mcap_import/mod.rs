@@ -32,6 +32,24 @@ fn malformed(message: &str) -> RecordError {
 fn vendor(error: mcap::McapError) -> RecordError {
     RecordError::Mcap(error.to_string())
 }
+/// An allocation the host refused: an explicit refusal, never an abort.
+pub(crate) fn out_of_memory() -> RecordError {
+    RecordError::Io(std::io::Error::from(std::io::ErrorKind::OutOfMemory))
+}
+/// Copy borrowed bytes into storage the host has agreed to provide.
+pub(crate) fn fallible_copy(data: &[u8]) -> Result<Vec<u8>> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(data.len())
+        .map_err(|_| out_of_memory())?;
+    copy.extend_from_slice(data);
+    Ok(copy)
+}
+/// Push one item, refusing instead of aborting if the vector cannot grow.
+fn fallible_push<T>(items: &mut Vec<T>, item: T) -> Result<()> {
+    items.try_reserve(1).map_err(|_| out_of_memory())?;
+    items.push(item);
+    Ok(())
+}
 
 /// Successful streaming result with bounded complete definitions and counters.
 #[derive(Debug, Clone)]
@@ -82,6 +100,9 @@ pub struct McapArchive {
 }
 impl McapArchive {
     /// Materialize within the validated budget. Failure returns no partial archive.
+    /// Payload and index copies are fallible: if the host refuses the memory
+    /// (for example under an address-space limit) the import returns an
+    /// [`std::io::ErrorKind::OutOfMemory`] I/O error instead of aborting.
     pub fn from_reader(reader: impl Read, limits: McapImportLimits) -> Result<Self> {
         let mut messages = Vec::new();
         let mut auxiliary = Vec::new();
@@ -94,21 +115,26 @@ impl McapArchive {
                 "retained bytes",
             )?;
             match event.kind {
-                McapEventKind::Message(m) => messages.push(McapMessage {
-                    channel_id: m.channel_id,
-                    sequence: m.sequence,
-                    log_time: m.log_time,
-                    publish_time: m.publish_time,
-                    data: m.data.to_vec(),
-                }),
-                McapEventKind::Auxiliary { opcode, data } => auxiliary.push(McapAuxiliary {
-                    opcode,
-                    ordinal: event.ordinal,
-                    data: data.to_vec(),
-                }),
-                _ => {}
+                McapEventKind::Message(m) => fallible_push(
+                    &mut messages,
+                    McapMessage {
+                        channel_id: m.channel_id,
+                        sequence: m.sequence,
+                        log_time: m.log_time,
+                        publish_time: m.publish_time,
+                        data: fallible_copy(m.data)?,
+                    },
+                ),
+                McapEventKind::Auxiliary { opcode, data } => fallible_push(
+                    &mut auxiliary,
+                    McapAuxiliary {
+                        opcode,
+                        ordinal: event.ordinal,
+                        data: fallible_copy(data)?,
+                    },
+                ),
+                _ => Ok(()),
             }
-            Ok(())
         })?;
         Ok(Self {
             summary,
@@ -192,7 +218,14 @@ impl State {
         if !self.data_end && matches!(op, 8 | 0x0b | 0x0d | 0x0e) {
             return Err(malformed("summary record before DataEnd"));
         }
-        let record = mcap::parse_record(op, data).map_err(vendor)?;
+        // Message indexes are never used to read, and preflight has checked
+        // their whole structure. The vendor parser would build an uncharged
+        // entry vector as large as the record, so they skip it.
+        let record = if op == 0x07 {
+            None
+        } else {
+            Some(mcap::parse_record(op, data).map_err(vendor)?)
+        };
         let start = self.outer_offset;
         if !inside {
             self.outer_offset = start
@@ -230,6 +263,14 @@ impl State {
             }
         }
         let ordinal = self.summary.stats.records;
+        let Some(record) = record else {
+            // A message index (opcode 0x07): retained opaquely as its wire bytes.
+            return visit(McapEvent {
+                kind: McapEventKind::Auxiliary { opcode: op, data },
+                ordinal,
+                accounted_bytes: charge,
+            });
+        };
         match record {
             Record::Header(h) => {
                 if self.started {
@@ -254,14 +295,11 @@ impl State {
                 if h.encoding.is_empty() && !data.is_empty() {
                     return Err(malformed("empty schema encoding with data"));
                 }
-                let schema = McapSchema {
-                    id: h.id,
-                    name: h.name,
-                    encoding: h.encoding,
-                    data: data.into_owned(),
-                };
-                if let Some(old) = self.summary.schemas.get(&schema.id) {
-                    if old != &schema {
+                // Compare a repetition in place; copy a new schema only after
+                // its count and state charge are admitted, and fallibly.
+                if let Some(old) = self.summary.schemas.get(&h.id) {
+                    if old.name != h.name || old.encoding != h.encoding || old.data[..] != data[..]
+                    {
                         return Err(malformed("conflicting schema definition"));
                     }
                 } else {
@@ -274,6 +312,12 @@ impl State {
                         "schemas",
                     )?;
                     self.charge(charge)?;
+                    let schema = McapSchema {
+                        id: h.id,
+                        name: h.name,
+                        encoding: h.encoding,
+                        data: fallible_copy(&data)?,
+                    };
                     visit(McapEvent {
                         kind: McapEventKind::Schema(&schema),
                         ordinal,
@@ -510,7 +554,7 @@ impl State {
                     accounted_bytes: charge,
                 })?;
             }
-            Record::MessageIndex(_) | Record::ChunkIndex(_) | Record::MetadataIndex(_) => {
+            Record::ChunkIndex(_) | Record::MetadataIndex(_) => {
                 visit(McapEvent {
                     kind: McapEventKind::Auxiliary { opcode: op, data },
                     ordinal,
@@ -567,7 +611,19 @@ pub fn import_mcap(
         legacy_interleaved_summary: false,
     };
     while let Some(event) = parser.next_event() {
-        match event.map_err(vendor)? {
+        // The parser enforces the record cap first; report it as the policy
+        // refusal it is, like every other budget, not as malformed input.
+        // MCAP lengths are u64 and records may be extended, so no declared
+        // length, even one above the 64 MiB ceiling or on a DataEnd, is
+        // malformed in itself: it is more than this importer will read.
+        let event = event.map_err(|error| match error {
+            mcap::McapError::RecordTooLarge { .. } => RecordError::ImportLimit {
+                kind: "record bytes",
+                limit: limits.record_bytes as u64,
+            },
+            other => vendor(other),
+        })?;
+        match event {
             LinearReadEvent::ReadRequest(need) => {
                 if need > limits.record_bytes + 64 {
                     return Err(RecordError::ImportLimit {

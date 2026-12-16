@@ -47,7 +47,7 @@ destination or input; 3 contract invalid or unsupported; 4 binding, manifest or
 bindings-mismatch failure; 1 I/O, limits or publication. See the
 [tooling evidence](implementation/WP-A02-Compact-Channel-Binding.md#channel-manifest-tooling-wp-a024).
 
-In review, not integrated (M02.08, WP-A06): `record inspect`, `replay run`, `record export`,
+Integrated at `a9ee98e` (M02.08, WP-A06, PR #49): `record inspect`, `replay run`, `record export`,
 `explain command`, `studio timeline` and `studio series` accept `[--max-input-bytes N]
 [--max-records N]` and read native (`.nrec`) input under the bounds `record migrate` uses: at most
 256 MiB of container bytes, 1,048,576 records and a 16 MiB manifest by default. Compatibility

@@ -4,6 +4,12 @@
     "attachment-unsupported.mcap.hex": "5e2225cf0d7a1c32234ec1ccb4942ff6e1d5d79c63aa087a5a9d9bff879a026e",
     "chunked.mcap.hex": "dcadd2cf2c1ad74878d369895581eebcb4c049005f382ef8d4ec40a798e37ddd",
     "lz4.mcap.hex": "8d1f224c84c0e1f3973bd7f6173ec5fa38f8cfadfcca8969fbfad46582d4edd7",
+    "representative-lz4-default-crc.mcap.hex": "8135e5c46511d916de4b618bca17263a73e26429911b778eef30f1490b4bcf4a",
+    "representative-lz4-streamed.mcap.hex": "779da5a9ca03af5d40867f2dbf9c8fcfb937909edfc07738e4baa40b9c17b8f5",
+    "representative-lz4.mcap.hex": "d493eef286662ad7ffc99a44ebc177df33016e433b8aa5f023b6f25bad34afb3",
+    "representative-raw.mcap.hex": "7dc666bf8cfd6d110e8fd31f1bbd29599c2f3f83d048e42a66fc8bf1c681ff1f",
+    "representative-unchunked.mcap.hex": "f8e2ca8fda2be1403f62f57f4fcf954ac692dc88258bd3e80a709a9e51ba22ab",
+    "representative-zstd.mcap.hex": "a8df1b54aa6571a74ceb59c9f268e5751517255885864664dae41f9067ac0baf",
     "uncompressed.mcap.hex": "9f3006f90f12d825a6769491eedc968c158005817026cedba85ac8055463e23d",
     "zstd-unsupported.mcap.hex": "be2eb7f7fc08947598dd5a84269e9a085b4e52039dbee25c7c24cf8046f66787"
   },

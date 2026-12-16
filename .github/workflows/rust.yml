@@ -122,6 +122,7 @@ jobs:
           # M02.08: every command that loads a native recording is bounded.
           timeout --signal=TERM --kill-after=5s 300s cargo test --locked -p neuradix-cli --test native_bounds
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test native_memory
+          timeout --signal=TERM --kill-after=5s 120s cargo test --locked -p neuradix-cli --test mcap_memory -- --nocapture
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test explain --test studio
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-studio --test inspection
 
@@ -142,14 +143,15 @@ jobs:
           /tmp/a06-fixtures/bin/python --version
           /tmp/a06-fixtures/bin/pip install -r crates/record/tests/fixtures/requirements.txt
           timeout --signal=TERM --kill-after=5s 60s /tmp/a06-fixtures/bin/python crates/record/tests/fixtures/generate.py --check --memory /tmp/a06-memory
-          timeout --signal=TERM --kill-after=5s 120s cargo test --locked -p neuradix-record
+          timeout --signal=TERM --kill-after=5s 180s cargo test --locked -p neuradix-record
           cargo build --locked -p neuradix-record --example mcap_import_memory
-          timeout --signal=TERM --kill-after=5s 90s python3 crates/record/tests/fixtures/memory.py target/debug/examples/mcap_import_memory /tmp/a06-memory
+          cargo build --locked -p neuradix-cli
+          timeout --signal=TERM --kill-after=5s 300s /tmp/a06-fixtures/bin/python -I crates/record/tests/fixtures/memory.py target/debug/examples/mcap_import_memory /tmp/a06-memory --cli target/debug/neuradix
 
       - name: Independent MCAP export and bounded writer memory
         run: |
           cargo build --locked -p neuradix-record --example mcap_export
-          timeout --signal=TERM --kill-after=5s 90s /tmp/a06-fixtures/bin/python crates/record/tests/fixtures/verify_export.py target/debug/examples/mcap_export
+          timeout --signal=TERM --kill-after=5s 180s /tmp/a06-fixtures/bin/python -I crates/record/tests/fixtures/verify_export.py target/debug/examples/mcap_export --workloads /tmp/a06-memory --cli target/debug/neuradix
 
       - name: Bounded Python worker regressions (external timeout)
         run: |
@@ -157,7 +159,7 @@ jobs:
           timeout --signal=TERM --kill-after=5s 30s python3 -B -m unittest discover -s python/tests -v
 
       - name: Tests (workspace)
-        run: timeout --signal=TERM --kill-after=5s 180s cargo test --locked --workspace
+        run: timeout --signal=TERM --kill-after=5s 300s cargo test --locked --workspace
 
       - name: Migrated command examples
         run: |

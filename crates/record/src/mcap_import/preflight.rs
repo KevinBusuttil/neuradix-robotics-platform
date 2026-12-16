@@ -103,7 +103,14 @@ pub(super) fn validate(op: u8, data: &[u8], limits: McapImportLimits) -> Result<
         }
         0x07 => {
             c.take(2)?;
-            entries = c.map(limits, Some(16))?;
+            // Fixed 16-byte entries that are never used for traversal and are
+            // kept only as their wire bytes: the record cap bounds them, not
+            // the per-map entries cap, which would refuse valid dense chunks.
+            let len = c.u32()?;
+            if len % 16 != 0 {
+                return Err(malformed("message index is not a whole number of entries"));
+            }
+            c.take(len)?;
         }
         0x08 => {
             c.take(32)?;

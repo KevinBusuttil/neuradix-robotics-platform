@@ -10,7 +10,9 @@ and two ignored tests, one AVR and one MCU; it is integrated on `main` at `01ea4
 PR #45 (see the [delivery status](Delivery-Status.md)). M02.07 adds the delegated cgroup v2 row and
 24 ignored `neuradix-python` tests for the worker tree budget; it is integrated on `main` at
 `40e1a4f` through PR #48. M02.08 adds no ignored test and no tool; its platform-only cases are
-listed below.
+listed below; it is integrated on `main` at `a9ee98e` through PR #49. M02.09 adds no ignored test
+and no tool: its harnesses use the existing pinned Python venv (mcap 1.3.1, lz4 4.4.4, zstandard
+0.23.0) and GNU `time`, as before.
 
 This note defines what a check does when a tool it needs is missing, for Rust, Python, C++, AVR,
 the MCU cross-builds and the independent recording tools. The audit behind it read every test
@@ -65,7 +67,8 @@ Two behaviours are not tool checks. Some suites compile only on some platforms: 
 tree-budget suites `tree` and `tree_memory`, only on Linux, and `neuradix-safety:reservation` only on
 Unix. M02.08 adds `neuradix-cli:native_memory`, only on Linux, and single cases that compile only
 there: in `neuradix-cli:native_bounds` the pipe, directory and MCAP-on-a-pipe cases on Linux, and in
-`neuradix-record:bounded_native` the pipe case on Unix. Elsewhere they compile to no tests, and the
+`neuradix-record:bounded_native` the pipe case on Unix. M02.09 adds `neuradix-cli:mcap_memory`, only on
+Linux; `memory.py` and `verify_export.py` already exit non-zero off Linux. Elsewhere they compile to no tests, and the
 Linux CI runner runs them. Separately,
 `UPDATE_GOLDEN=1` makes `neuradix-embedded-codegen:golden` rewrite its files instead of comparing
 them. That is an explicit opt-in, and CI sets it only in the diagnostic step that runs after a
