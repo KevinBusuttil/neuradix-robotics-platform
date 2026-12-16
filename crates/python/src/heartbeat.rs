@@ -30,6 +30,8 @@ pub enum WorkerFailure {
     Shutdown,
     /// A replacement could not launch or complete its handshake.
     Launch,
+    /// The process tree reached its aggregate CPU or memory budget.
+    TreeBudget,
 }
 impl WorkerFailure {
     pub(crate) fn from_error(error: &WorkerError) -> Self {
@@ -46,7 +48,20 @@ impl WorkerFailure {
             | WorkerError::OutgoingTooLarge { .. }
             | WorkerError::QueueBytesExceeded { .. }
             | WorkerError::QueueMessagesExceeded { .. } => Self::Protocol,
-            _ => Self::Io,
+            WorkerError::TreeBudgetExceeded { .. } => Self::TreeBudget,
+            // Exhaustive on purpose: a new error must choose its category.
+            WorkerError::ResourceSetup { .. }
+            | WorkerError::TreeSetup { .. }
+            | WorkerError::InvalidConfig(_)
+            | WorkerError::UnsupportedPlatform
+            | WorkerError::ProcessCapacity
+            | WorkerError::ProcessOwnershipLost
+            | WorkerError::Unavailable
+            | WorkerError::Launch(_)
+            | WorkerError::HandshakeTimeout
+            | WorkerError::Remote(_)
+            | WorkerError::RestartBudgetExhausted { .. }
+            | WorkerError::Io(_) => Self::Io,
         }
     }
 }
@@ -182,6 +197,67 @@ mod tests {
             state.observe(now + Duration::from_secs(1)),
             Err(WorkerError::Unavailable)
         ));
+    }
+    #[test]
+    fn failure_mapping_is_explicit() {
+        use crate::{CleanupReport, CleanupState, TreeResource, TreeStage, TreeUsage};
+        let usage = TreeUsage {
+            cpu_time: Duration::from_secs(1),
+            memory_current: None,
+            memory_peak: None,
+            memory_limit_events: None,
+            memory_oom_kills: None,
+        };
+        let exceeded = || WorkerError::TreeBudgetExceeded {
+            resource: TreeResource::Cpu,
+            usage,
+        };
+        assert_eq!(
+            WorkerFailure::from_error(&exceeded()),
+            WorkerFailure::TreeBudget
+        );
+        let wrapped = WorkerError::Cleanup {
+            cause: Box::new(exceeded()),
+            report: CleanupReport {
+                pid: 1,
+                state: CleanupState::Deferred,
+                signal_error: None,
+                tree: None,
+            },
+        };
+        assert_eq!(
+            WorkerFailure::from_error(&wrapped),
+            WorkerFailure::TreeBudget
+        );
+        let setup = WorkerError::TreeSetup {
+            stage: TreeStage::Creation,
+            errno: Some(13),
+        };
+        assert_eq!(WorkerFailure::from_error(&setup), WorkerFailure::Io);
+        // Earlier categories are unchanged.
+        for (error, failure) in [
+            (
+                WorkerError::HeartbeatTimeout,
+                WorkerFailure::HeartbeatTimeout,
+            ),
+            (WorkerError::Timeout, WorkerFailure::RequestTimeout),
+            (WorkerError::StdoutClosed, WorkerFailure::Exited),
+            (
+                WorkerError::Protocol(String::new()),
+                WorkerFailure::Protocol,
+            ),
+            (WorkerError::HandshakeTimeout, WorkerFailure::Io),
+            (
+                WorkerError::ResourceSetup {
+                    stage: crate::ResourceStage::Cpu,
+                    errno: None,
+                },
+                WorkerFailure::Io,
+            ),
+            (WorkerError::ProcessOwnershipLost, WorkerFailure::Io),
+        ] {
+            assert_eq!(WorkerFailure::from_error(&error), failure);
+        }
     }
     #[test]
     fn representable_instant_boundary_fails_closed() {

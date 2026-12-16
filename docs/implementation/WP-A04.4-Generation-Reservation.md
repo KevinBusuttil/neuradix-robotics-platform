@@ -451,7 +451,7 @@ items were:
   containment.
 - **A06/ACC-08** — broader interchange and scale qualification.
 - **A07/ACC-07** — closed-loop replay evidence.
-- **A08** — graph-to-binding through trusted setup (with B02/B07; since built on
+- **A08** — graph-to-binding through trusted setup (with B02/B07; since integrated on
   the host in [M02.06](WP-A08-Graph-Bound-Authority.md)), the board store, board
   driver qualification, and a follow-up making reserved permissions mandatory for
   `ExecutionMode::Live` (since integrated in [M02.05](WP-A04-Live-Reserved-Startup.md),

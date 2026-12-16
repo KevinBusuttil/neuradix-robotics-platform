@@ -87,6 +87,10 @@ cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocap
 # Bare-metal build of the generated no_std codec and device-vector harness (requires the MCU targets):
 cargo test --locked -p neuradix-embedded-codegen --test mcu_nostd -- --ignored --nocapture
 
+# Python worker tree budget (Linux, as an unprivileged user inside a delegated cgroup v2 subtree set up
+# as in docs/implementation/WP-A01-Tool-Prerequisites.md; tree_memory also needs the memory controller):
+NEURADIX_TEST_CGROUP_PARENT=/sys/fs/cgroup/neuradix-ci/workers cargo test --locked -p neuradix-python --lib --test tree --test tree_memory -- --ignored --nocapture
+
 # Independent check of the device-vector set, without Neuradix code (standard-library Python):
 python3 -I crates/embedded-codegen/tests/fixtures/check_device_vectors.py crates/embedded-codegen/tests/fixtures/tiny-telemetry.vectors.json crates/embedded-codegen/tests/fixtures/tiny-telemetry.yaml
 ```

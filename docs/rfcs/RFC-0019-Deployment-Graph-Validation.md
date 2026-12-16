@@ -204,7 +204,7 @@ or physical driver qualification, or change declared/resolved identity preimages
 
 - Status: Proposed in milestone step M02.06, not adopted. Proposed owner: Contracts/runtime;
   independent reviewer: Runtime. Adoption goes through design review; this amendment does not
-  approve itself.
+  approve itself. The code it describes is integrated on `main` at `5d616ce` (PR #47).
 
 `GraphReport::actuator_paths()` lists, for a valid report with a resolved identity only, every
 connection whose consumer has the manifest role `actuator`: source, target, the target's node and

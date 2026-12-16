@@ -44,6 +44,22 @@
 //! CPU time is not elapsed time, and address space is not RSS or an aggregate/GPU
 //! quota. Normal descendants inherit limits but have separate CPU accounting.
 //!
+//! An optional [`TreeBudget`], set with [`WorkerConfig::with_tree_budget`], bounds
+//! each launch's whole process tree: the worker and every descendant that stays
+//! in the launch's own cgroup v2 leaf under an operator-delegated parent,
+//! whatever its process group or session. Lifetime CPU (`cpu.stat`) is checked
+//! by the supervisor at every supervision call and about every 10 ms while an
+//! exchange waits, so it can be overshot by the tree's CPU rate times the gap
+//! to the next check; memory is limited by the kernel (`memory.max`, no swap,
+//! group OOM kill). Cleanup adds `cgroup.kill` and removes the leaf, and the 32
+//! live/deferred slots also hold leaves until they are removed. A removed leaf
+//! was empty when removed; processes that migrated out of it are neither
+//! counted nor killed. Without a tree budget [`PythonWorker::applied_tree_budget`]
+//! is `None`, the unavailable mode: aggregate CPU and memory are neither
+//! measured nor bounded and behaviour is unchanged. A configured budget that the
+//! host cannot apply refuses launch with [`WorkerError::TreeSetup`]; it never
+//! runs unbounded. See `docs/implementation/WP-A05-Worker-Tree-Budget.md`.
+//!
 //! ## Not yet implemented
 //!
 //! In-process PyO3/Maturin bindings with NumPy zero-copy views (§19.1–§19.2) are
@@ -59,6 +75,7 @@ mod process;
 mod protocol;
 mod resource;
 pub mod supervisor;
+mod tree;
 pub mod worker;
 
 pub use config::{HeartbeatPolicy, IoLimits, Timeouts, WorkerConfig};
@@ -67,4 +84,5 @@ pub use heartbeat::WorkerFailure;
 pub use process::{CleanupReport, CleanupState, ObservedExit};
 pub use resource::{ResourceLimits, ResourceStage};
 pub use supervisor::WorkerSupervisor;
+pub use tree::{TreeBudget, TreeCleanup, TreeCleanupState, TreeResource, TreeStage, TreeUsage};
 pub use worker::{IoStats, PythonWorker, ReadyInfo};

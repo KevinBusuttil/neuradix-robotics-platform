@@ -224,6 +224,52 @@ negative test verifies helper rejection without ever acknowledging target exec.
 
 - PyO3/Maturin bindings and NumPy zero-copy views (§19.1–§19.2); wheel packaging.
 - Content-addressed, locked Python dependency environments (§19.4).
-- Aggregate process-tree CPU/RSS, GPU limits and escaped-session containment (§19.4).
+- Aggregate process-tree CPU/RSS, GPU limits and escaped-session containment (§19.4). The A05
+  worker tree budget amendment below proposes the aggregate CPU and memory part.
 - Additional OS/architecture qualification and deployed heartbeat scheduling.
 - Graph-compiler detection of Python in a declared deterministic control path.
+
+## A05 worker tree budget amendment (Proposed)
+
+- Status: Proposed in milestone step M02.07, not adopted. Proposed owner: Runtime/SDK; independent
+  reviewer: Runtime. Adoption goes through design review; this amendment does not approve itself.
+  The code it describes is built and in review on a branch; it is not integrated.
+
+An opt-in `TreeBudget` bounds what one worker launch and all its descendants use together. Each
+configured launch gets a fresh cgroup v2 leaf under an absolute parent directory that the operator
+delegated to the supervisor's user. The leaf is created after the existing admission slot is taken,
+never adopts an existing name, is held by a locked directory descriptor and is configured with
+`cgroup.max.descendants=0` and, with a memory budget, `memory.max`, `memory.swap.max=0` and
+`memory.oom.group=1`. The supervisor moves the trusted launcher into the leaf after `limits-v1` and
+before the start acknowledgement, and verifies that the leaf holds only that process, so Python
+never runs outside the leaf, and never runs at all if a tree step fails.
+
+The tree's lifetime CPU time (`cpu.stat` `usage_usec`) is checked on the caller's supervision
+thread: on every session check and at most every 10 ms inside the existing wait loops, with no new
+thread, so supervision stays off the local control path. Reaching the budget retires the session
+with `TreeBudgetExceeded { Cpu }`. Memory is enforced by the kernel; only an `oom` event in the
+leaf's own `memory.events.local` is attributed to the budget. An exit, closed stdout or broken pipe
+after an exceeded budget is reported as the budget, not as a plain exit. Cleanup keeps the existing
+deadline and reserve: the process-group kill, then `cgroup.kill` unless the supervisor finds itself
+inside the leaf or cannot read its own cgroup to rule that out, then a
+wait for the reaped child and an empty leaf, a final sample, and removal only if the leaf's name
+still has its inode. Whatever is unfinished goes to the existing bounded reaper as one entry that
+holds its admission slot until both the child and the leaf are gone.
+
+Unavailable mode: without a budget nothing changes. A configured budget that the host cannot apply
+refuses the launch with `TreeSetup { stage, errno }`; `WorkerSupervisor` charges a refused
+replacement to the restart budget before it is attempted, as for any failed replacement, and the
+initial start returns the error. Other operating systems still return
+`UnsupportedPlatform`. Public additions: `TreeBudget`, `TreeUsage`, `TreeStage`, `TreeResource`,
+`TreeCleanup`, `TreeCleanupState`, `WorkerConfig::with_tree_budget`, `PythonWorker::tree_usage` and
+`applied_tree_budget`, `CleanupReport::tree`, the two new `WorkerError` variants and
+`WorkerFailure::TreeBudget`. The protocol, the Python SDK and the launcher are unchanged.
+
+Alternatives considered: procfs accounting with a subreaper (an exited process takes its CPU with
+it, and summed RSS double-counts shared pages), `clone3(CLONE_INTO_CGROUP)` (needs unsafe code,
+which the crate forbids) and a kernel CPU rate limit (a rate is not a lifetime budget). The budget
+is not a security sandbox: a worker running as the supervisor's user can change its own leaf's
+files or move processes out, and only root-owned ceilings on the parent resist that. GPU limits,
+containment of processes that leave the leaf, other operating systems and deployment supervision
+stay open with B07. Details, host assumptions, measurements and residuals:
+[WP-A05 worker tree budget](../implementation/WP-A05-Worker-Tree-Budget.md).

@@ -7,7 +7,8 @@ partial until the independent Platform-lead review of M02.01 and M02.02 is done.
 follow-ups M02.02a, M02.02b and M02.02c below are fixed. Gate A stays open. M02.04 added the
 device-vector tests to the C++, AVR and MCU rows, its independent Python check to the Python row,
 and two ignored tests, one AVR and one MCU; it is integrated on `main` at `01ea453` through
-PR #45 (see the [delivery status](Delivery-Status.md)).
+PR #45 (see the [delivery status](Delivery-Status.md)). M02.07 adds the delegated cgroup v2 row and
+24 ignored `neuradix-python` tests for the worker tree budget; it is in review, not integrated.
 
 This note defines what a check does when a tool it needs is missing, for Rust, Python, C++, AVR,
 the MCU cross-builds and the independent recording tools. The audit behind it read every test
@@ -23,7 +24,7 @@ and is listed by name as not run. A missing or failing tool never produces a pas
 
 - **Development run:** `cargo test --locked --workspace` and the other commands in the
   [README](../../README.md#build-and-test), on a contributor's machine. A missing tool fails the
-  test that needs it. The seven tests listed under [Ignored tests](#ignored-tests) do not run by
+  test that needs it. The 31 tests listed under [Ignored tests](#ignored-tests) do not run by
   default; libtest lists each as `ignored` with its reason, so they are never counted as passed.
 - **Required release check:** every job in `.github/workflows/rust.yml`, run on the revision to
   be released. Every step must pass. Each job installs or checks its main tools before using
@@ -41,6 +42,7 @@ same way in both.
 |---|---|---|---|---|
 | Rust | Rust 1.94.1 from `rust-toolchain.toml`, with `rustfmt` and `clippy`. `rustc` also compiles the generated Rust consumers in `neuradix-embedded-codegen:wire_compatibility` and `:device_vectors`. | Every cargo command | Cargo does not run, or the test fails | Four jobs have a toolchain step that installs the pinned toolchain through `rustup show` and prints its version. The *Arduino Uno codec ABI* job has none: rustup installs the toolchain at its first cargo command. |
 | Python | `python3` on `PATH` | The `neuradix-python` suites `worker`, `heartbeat`, `bounded` and `resources`; the Python SDK `unittest` suite in `python/tests`; the `python-worker` example; `crates/embedded-codegen/tests/fixtures/check_device_vectors.py`, standard library only, which is not a cargo test | Each fails. Before M02.02 the four `worker` tests returned early and reported a pass. | *Required host conformance tools* runs `python3 --version` before any test. *Independent device vectors and host projection reports*, *Bounded Python worker regressions*, *Tests (workspace)* and *Migrated command examples* then run the checks. |
+| Delegated cgroup v2 (WP-A05 tree budget, M02.07) | Linux 5.14 or later with cgroup v2. `NEURADIX_TEST_CGROUP_PARENT` names an absolute cgroup v2 directory in which an unprivileged user may create directories, and the tests run as that user inside the same delegated subtree, so they can move processes into the leaves they create. `tree_memory` also needs `memory` in that directory's `cgroup.subtree_control` | The 24 ignored tests in `neuradix-python:tree`, `:tree_memory` and the `neuradix-python` library | Ignored by default and listed with the reason. Run with `--ignored`, a missing or relative variable, a directory that is not on cgroup v2, a kernel without `cgroup.kill` or a failed probe attachment fails every scenario with a message naming WP-A01, and a missing memory controller fails every `tree_memory` scenario. Never skipped | Job *Python worker tree budget (delegated cgroup v2)* creates the subtree with `sudo`, sets root-owned ceilings, delegates only the `workers` directory and two `cgroup.procs` files, moves its test shell into the supervisor cgroup and runs the 24 tests once as the runner user. It requires one evidence line per listed test, then fails if any process or leaf is left and removes the subtree |
 | Linux launcher privilege rejection | Passwordless `sudo -n` from an unprivileged user | `neuradix-python:resources`, test `privileged_launcher_rejected` | Fails; it is never skipped | *Required host conformance tools* runs `sudo -n true`. The runner user has passwordless `sudo`. |
 | C++ | `g++`, `c++` or `clang++`; `:device_vectors` also needs the AddressSanitizer and UndefinedBehaviorSanitizer runtimes | `neuradix-embedded-codegen:conformance`, `:wire_compatibility` and `:device_vectors` | Fails: `C++ conformance requires g++, c++, or clang++`, or `required test compiler missing` | *Required host conformance tools* runs `g++ --version` |
 | AVR | `avr-g++`, `avr-gcc`, `avr-size` and `avr-nm`, from `gcc-avr`, `avr-libc` and `binutils-avr` | The three tests in `neuradix-embedded-codegen:avr` | Ignored by default and listed with the reason. Run with `--ignored`, a missing compiler fails all three tests, a missing `avr-size` fails both build tests, and a missing `avr-gcc` or `avr-nm` fails the device-vector test. | Job *Arduino Uno codec ABI* installs the packages, prints the compiler and `avr-size` versions and the three package versions, and runs the three tests once |
@@ -57,7 +59,8 @@ history; `ar` in `tools/ci/mcu_actuator.sh`; `timeout` around most CI steps; and
 `true` in `neuradix-python` tests. Each fails the check that uses it when it is missing.
 
 Two behaviours are not tool checks. Some suites compile only on some platforms: the four
-`neuradix-python` integration suites only on Linux, and `neuradix-safety:reservation` only on
+`neuradix-python` integration suites `worker`, `heartbeat`, `bounded` and `resources`, and the two
+tree-budget suites `tree` and `tree_memory`, only on Linux, and `neuradix-safety:reservation` only on
 Unix. Elsewhere they compile to no tests, and the Linux CI runner runs them. Separately,
 `UPDATE_GOLDEN=1` makes `neuradix-embedded-codegen:golden` rewrite its files instead of comparing
 them. That is an explicit opt-in, and CI sets it only in the diagnostic step that runs after a
@@ -68,7 +71,7 @@ tools. It is a diagnostic, not a check, and it does not fail when a tool is miss
 
 ## Ignored tests
 
-`cargo test --locked --workspace -- --ignored --list` lists seven tests. Each runs in exactly one
+`cargo test --locked --workspace -- --ignored --list` lists 31 tests. Each runs in exactly one
 required job, and no other step passes `--ignored` or `--include-ignored`.
 
 | Target | Tests | Reason given | Run by |
@@ -76,6 +79,9 @@ required job, and no other step passes `--ignored` or `--include-ignored`.
 | `neuradix-embedded-codegen:avr` | `avr_compiles_and_links_supported_scalars_within_uno_memory`, `avr_compiles_independent_device_vector_harness_within_uno_memory`, `avr_rejects_portable_binary64_header_with_explicit_diagnostic` | requires gcc-avr and avr-libc; mandatory in the AVR CI job | Job *Arduino Uno codec ABI*: `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture` |
 | `neuradix-embedded-codegen:mcu_nostd` | `generated_codec_and_device_harness_build_for_bare_metal_targets` | requires the bare-metal Rust targets; mandatory in the MCU CI job | Job *MCU actuator cross-compilation*: `cargo test --locked -p neuradix-embedded-codegen --test mcu_nostd -- --ignored --nocapture` |
 | `neuradix-command-core:reservation_faults` | `f6_single_fault_full`, `f7_double_fault_sampled`, `f8_seeded_campaign_long` | release fault sweep (CI job reservation-faults) | Job *Generation reservation fault campaign (release)*: `cargo test --locked --release -p neuradix-command-core --test reservation_faults -- --ignored --nocapture` |
+| `neuradix-python:tree` | 17 delegated scenarios, from `descendant_cpu_aggregated` to `local_control_continues_under_tree_enforcement` | needs NEURADIX_TEST_CGROUP_PARENT, a delegated cgroup v2 directory (WP-A01) | Job *Python worker tree budget (delegated cgroup v2)*: `cargo test --locked -p neuradix-python --test tree -- --ignored --nocapture` |
+| `neuradix-python:tree_memory` | `memory_budget_exceeded_kills_tree`, `ancestor_memory_limit_not_attributed`, `memory_within_budget_measured`, `large_tree_cleanup_measured` | needs NEURADIX_TEST_CGROUP_PARENT with the memory controller delegated (WP-A01) | The same job: `cargo test --locked -p neuradix-python --test tree_memory -- --ignored --nocapture` |
+| `neuradix-python` (library) | `tree::tests::leaf_names_are_never_adopted`, `tree::tests::attach_verifies_membership`, `process::linux::tests::deferred_leaf_holds_admission_until_removed` | needs NEURADIX_TEST_CGROUP_PARENT, a delegated cgroup v2 directory (WP-A01) | The same job: `cargo test --locked -p neuradix-python --lib -- --ignored --nocapture` |
 
 ## Follow-ups
 
