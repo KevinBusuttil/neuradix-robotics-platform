@@ -103,10 +103,10 @@ given.
 
 *Correction:* this document previously said the existing readers already held
 recordings in bounded memory. That was wrong for native recordings. The CLI
-native loader (`record inspect`, `replay run`, `record export`) reads the whole
-file with no size cap, and that is still true for those commands. Only MCAP
-import is bounded there. `record migrate` (below) uses a new bounded native
-reader. M02.08 (integrated at `a9ee98e`, PR #49) reads native input in those commands,
+native loader (`record inspect`, `replay run`, `record export`) read the whole
+file with no size cap until M02.08; only MCAP import was bounded there.
+`record migrate` (below) uses a new bounded native reader. M02.08 (integrated
+at `a9ee98e`, PR #49) reads native input in those commands,
 and in `explain command` and `studio timeline|series`, through the same bounded
 reader; see [WP-A06 bounded native reads](WP-A06-Bounded-Native-Read.md).
 

@@ -313,6 +313,10 @@ fn ui_queries_over_mcap_stay_within_their_budgets() {
                         Some("ok"),
                         "studio series aborted under {cap_mib} MiB, where loading failed"
                     );
+                    assert!(
+                        stdout.is_empty(),
+                        "studio series wrote before aborting under {cap_mib} MiB: {stdout}"
+                    );
                     assert_eq!(
                         std::fs::read(&out).unwrap(),
                         b"sentinel",
