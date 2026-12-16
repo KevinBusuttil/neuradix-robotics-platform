@@ -4,11 +4,14 @@
 //! [`ActuatorAdapter`] with a concrete driver, so building it for a bare-metal
 //! target (for example `thumbv6m-none-eabi`, `thumbv7em-none-eabihf` or
 //! `riscv32imc-unknown-none-elf`) generates real target code for grant,
-//! dispatch, fault handling and shutdown. It also compiles the reserved live
-//! startup path: [`setup_reserved`] builds a strict adapter, [`open_reserver`]
-//! opens a [`GenerationReserver`] over a two-slot store, [`reserve_and_install`]
-//! commits a generation to both slots before granting it, and
-//! [`replace_from_window`] replaces a granted lease with no store calls.
+//! dispatch, fault handling and shutdown. It compiles the reserved live startup
+//! path, the only grant path a live adapter has: [`setup_reserved`] builds the
+//! adapter, [`open_reserver`] opens a [`GenerationReserver`] over a two-slot
+//! store, [`reserve_and_install`] commits a generation to both slots before
+//! granting it, [`replace_from_window`] replaces a granted lease with no store
+//! calls, and [`control_step`], [`revoke`] and [`shutdown`] tick, revoke and stop
+//! the adapter. A live adapter refuses unreserved permissions from its first
+//! grant, so the harness has no unreserved install function.
 //!
 //! [`DutyCycleDriver`] is a board-independent stand-in: it records the last
 //! validated duty value in memory and touches no peripheral. [`VolatileTestSlots`]
@@ -57,6 +60,8 @@ impl ActuatorDriver for DutyCycleDriver {
         ExecutionMode::Live
     }
     fn write(&mut self, value: f32) -> Result<(), DriverError> {
+        #[cfg(test)]
+        tests::record_driver_write(value);
         if !(-1.0..=1.0).contains(&value) {
             return Err(DriverError::Rejected);
         }
@@ -74,26 +79,6 @@ const fn live_binding(holder: u64, capability: u64) -> ActuatorBinding {
 
 fn limits() -> Result<Limits, PermissionError> {
     Limits::with_slew_rate(-1.0, 1.0, 2.0).ok_or(PermissionError::InvalidOutputConfig)
-}
-
-/// Trusted setup: bind the owned driver. No I/O until a grant or tick.
-pub fn setup(holder: u64, capability: u64) -> Result<Thruster, PermissionError> {
-    ActuatorAdapter::new(
-        live_binding(holder, capability),
-        limits()?,
-        0.0,
-        DutyCycleDriver::new(),
-    )
-}
-
-/// Trusted setup: install or replace a permission; writes the safe output.
-pub fn install(
-    adapter: &mut Thruster,
-    lease: AuthorityLease,
-    now: Timestamp,
-) -> Result<DispatchReport, PermissionError> {
-    let permission = DriverPermission::new(adapter.binding(), lease)?;
-    adapter.grant(permission, now)
 }
 
 /// One scheduled control step. The executor supplies trusted monotonic `now`;
@@ -165,8 +150,9 @@ pub const fn reservation_key(receiver: ReceiverId, binding: ActuatorBinding) -> 
     ReservationKey::new(receiver, binding.reservation_key())
 }
 
-/// Trusted live setup: like [`setup`], but every grant must carry a permission
-/// made from a reservation token. No I/O until a grant or tick.
+/// Trusted live setup: bind the owned driver. Every grant, including the first,
+/// must carry a permission made from a reservation token (a live
+/// `ActuatorAdapter::new` is equally strict). No I/O until a grant or tick.
 pub fn setup_reserved(holder: u64, capability: u64) -> Result<Thruster, PermissionError> {
     ActuatorAdapter::new_reserved(
         live_binding(holder, capability),
@@ -308,7 +294,7 @@ pub static FOOTPRINT: [usize; 4] = [ADAPTER_BYTES, REPORT_BYTES, RESERVER_BYTES,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::cell::Cell;
+    use core::cell::{Cell, RefCell};
     use core::num::NonZeroU32;
     use neuradix_embedded_core::reservation::{
         BindingKey, NamespaceEpoch, ProvisionReport, Remedy, RollbackDefense, RollbackPosture,
@@ -323,6 +309,17 @@ mod tests {
     std::thread_local! {
         /// `(reads, writes)` made on `VolatileTestSlots` by this test thread.
         static STORE_CALLS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+        /// Every value passed to `DutyCycleDriver::write` by this test thread.
+        static DRIVER_WRITES: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn record_driver_write(value: f32) {
+        DRIVER_WRITES.with_borrow_mut(|writes| writes.push(value));
+    }
+
+    /// Driver writes since the previous call to `take_writes`.
+    fn take_writes() -> Vec<f32> {
+        DRIVER_WRITES.take()
     }
 
     pub(super) fn count_store_call(write: bool) {
@@ -374,22 +371,146 @@ mod tests {
         Generation::new((1u128 << 64) | u128::from(counter)).unwrap()
     }
 
+    /// Unreserved lease for holder 1, capability 2 with generation `value`.
+    fn lease(value: u128, expires_ms: i128) -> AuthorityLease {
+        let generation = Generation::new(value).unwrap();
+        AuthorityLease::new(
+            1,
+            2,
+            SessionConfig::new(generation, t(0), t(expires_ms), policy()).unwrap(),
+        )
+    }
+
+    fn config() -> ReserverConfig {
+        ReserverConfig::new(NonZeroU32::new(2).unwrap(), RollbackDefense::Unprotected)
+    }
+
+    /// Volatile slots commissioned with epoch 1 for `binding` (test-only).
+    fn commissioned(binding: ActuatorBinding) -> (VolatileTestSlots, ReservationKey) {
+        let key = reservation_key(ReceiverId::new([0x5A; 16]).unwrap(), binding);
+        let mut slots = VolatileTestSlots::erased();
+        commission(&mut slots, key, NamespaceEpoch::new(1).unwrap()).unwrap();
+        (slots, key)
+    }
+
     #[test]
     fn target_shaped_sequence() {
-        let mut adapter = setup(1, 2).unwrap();
-        let g = Generation::new(1).unwrap();
-        let lease =
-            AuthorityLease::new(1, 2, SessionConfig::new(g, t(0), t(500), policy()).unwrap());
-        assert_eq!(
-            install(&mut adapter, lease, t(0)).unwrap().permission,
-            PermissionStatus::Initialized
-        );
+        // A live adapter from `ActuatorAdapter::new`, which is strict from
+        // construction: the same adapter the removed `setup` built.
+        let mut adapter: Thruster = ActuatorAdapter::new(
+            live_binding(1, 2),
+            limits().unwrap(),
+            0.0,
+            DutyCycleDriver::new(),
+        )
+        .unwrap();
+        assert!(adapter.requires_reserved_generations());
+        let (mut slots, key) = commissioned(adapter.binding());
+        let mut reserver = open_reserver(&mut slots, key, config())
+            .map_err(|failure| failure.error)
+            .unwrap();
+        let template = LeaseTemplate {
+            issued: t(0),
+            expires: t(500),
+            policy: policy(),
+        };
+        let report = reserve_and_install(&mut adapter, &mut reserver, template, t(0)).unwrap();
+        assert_eq!(report.permission, PermissionStatus::Initialized);
+        let g = reserved(1);
+        assert_eq!(report.generation, Some(g));
         let report = control_step(&mut adapter, t(100), Some(command(g, 0, 100)));
         assert!((report.output - 0.2).abs() < 1e-6);
         assert_eq!(report.write_result, Some(Ok(())));
         assert_eq!(revoke(&mut adapter, t(110)).output, 0.0);
         assert_eq!(shutdown(&mut adapter, t(120)).driver_calls(), 1);
         assert_eq!(shutdown(&mut adapter, t(130)).driver_calls(), 0);
+        assert_eq!(take_writes(), [0.0, report.output, 0.0, 0.0]);
+    }
+
+    /// A live adapter from `ActuatorAdapter::new` refuses every unreserved
+    /// permission, from its first grant on, with no driver write.
+    #[test]
+    fn live_new_refuses_unreserved_first_grant() {
+        assert!(ExecutionMode::Live.requires_reserved_generations());
+        let binding = live_binding(1, 2);
+        let mut adapter: Thruster =
+            ActuatorAdapter::new(binding, limits().unwrap(), 0.0, DutyCycleDriver::new()).unwrap();
+        assert!(adapter.requires_reserved_generations());
+        assert_eq!(take_writes(), []);
+
+        // Ordinary, squatting (exactly the first value an epoch-1 reserver issues)
+        // and maximal generations: each refused with no I/O and no state change.
+        for value in [1, reserved(1).get(), u128::MAX] {
+            let permission = DriverPermission::new(binding, lease(value, 10_000)).unwrap();
+            assert!(!permission.is_reserved());
+            assert_eq!(
+                adapter.grant(permission, t(0)).unwrap_err(),
+                PermissionError::ReservationRequired
+            );
+            assert_eq!(take_writes(), []);
+            assert_eq!(adapter.status(), PermissionStatus::Missing);
+            assert_eq!(adapter.generation(), None);
+            assert!(adapter.requires_reserved_generations());
+        }
+
+        // A valid-looking command for the squatted generation gets the safe output.
+        let report = control_step(&mut adapter, t(100), Some(command(reserved(1), 0, 100)));
+        assert_eq!(report.permission, PermissionStatus::Missing);
+        assert_eq!(report.decision, None);
+        assert_eq!(report.output, 0.0);
+        assert_eq!(report.driver_calls(), 1);
+        assert_eq!(take_writes(), [0.0]);
+        assert_eq!(take_calls(), (0, 0));
+
+        // The refused squat left no trace: the reserver's first value is granted.
+        let (mut slots, key) = commissioned(binding);
+        let mut reserver = open_reserver(&mut slots, key, config())
+            .map_err(|failure| failure.error)
+            .unwrap();
+        assert_eq!(take_calls(), (4 + 2, 2));
+        let template = LeaseTemplate {
+            issued: t(0),
+            expires: t(10_000),
+            policy: policy(),
+        };
+        let report = reserve_and_install(&mut adapter, &mut reserver, template, t(110)).unwrap();
+        assert_eq!(take_calls(), (4, 2));
+        assert_eq!(report.permission, PermissionStatus::Initialized);
+        assert_eq!(report.generation, Some(reserved(1)));
+        assert_eq!(report.output, 0.0);
+        assert_eq!(take_writes(), [0.0]);
+        let report = control_step(&mut adapter, t(210), Some(command(reserved(1), 0, 210)));
+        assert_eq!(report.permission, PermissionStatus::Granted);
+        assert!((report.output - 0.2).abs() < 1e-6);
+        assert_eq!(take_writes(), [report.output]);
+
+        // While granted, a higher unreserved generation is refused and changes
+        // nothing; renewal needs no token and makes no driver call.
+        let permission = DriverPermission::new(binding, lease(u128::MAX, 10_000)).unwrap();
+        assert_eq!(
+            adapter.grant(permission, t(220)).unwrap_err(),
+            PermissionError::ReservationRequired
+        );
+        assert_eq!(take_writes(), []);
+        assert_eq!(adapter.status(), PermissionStatus::Granted);
+        assert_eq!(adapter.generation(), Some(reserved(1)));
+        assert_eq!(adapter.renew(t(20_000), t(230)), Ok(()));
+        assert_eq!(take_writes(), []);
+
+        // After revoke an unreserved grant is still refused.
+        assert_eq!(revoke(&mut adapter, t(240)).output, 0.0);
+        assert_eq!(take_writes(), [0.0]);
+        let permission = DriverPermission::new(binding, lease(u128::MAX, 10_000)).unwrap();
+        assert_eq!(
+            adapter.grant(permission, t(250)).unwrap_err(),
+            PermissionError::ReservationRequired
+        );
+        assert_eq!(take_writes(), []);
+        assert_eq!(adapter.status(), PermissionStatus::Revoked);
+        assert_eq!(adapter.generation(), Some(reserved(1)));
+        assert_eq!(take_calls(), (0, 0));
+        assert_eq!(shutdown(&mut adapter, t(260)).driver_calls(), 1);
+        assert_eq!(take_writes(), [0.0]);
     }
 
     #[test]
@@ -447,19 +568,23 @@ mod tests {
         assert_eq!(status.rollback, RollbackPosture::Unprotected);
         assert_eq!(status.poisoned, None);
 
-        // An unreserved install on the strict adapter is refused before any I/O,
+        // An unreserved grant on the strict adapter is refused before any I/O,
         // even with a generation above every reserved value.
+        assert_eq!(take_writes(), [0.0]);
         let plain = AuthorityLease::new(
             1,
             2,
             SessionConfig::new(reserved(1_000), t(0), t(500), policy()).unwrap(),
         );
+        let permission = DriverPermission::new(adapter.binding(), plain).unwrap();
         assert_eq!(
-            install(&mut adapter, plain, t(0)).unwrap_err(),
+            adapter.grant(permission, t(0)).unwrap_err(),
             PermissionError::ReservationRequired
         );
+        assert_eq!(take_writes(), []);
         assert_eq!(adapter.status(), PermissionStatus::Missing);
         assert_eq!(adapter.generation(), None);
+        assert!(adapter.requires_reserved_generations());
         assert_eq!(take_calls(), (0, 0));
 
         // Startup: reserve commits to both slots (2 reads, 2 writes, 2 read-backs),
@@ -483,6 +608,7 @@ mod tests {
         assert_eq!(report.permission, PermissionStatus::Granted);
         assert!((report.output - 0.2).abs() < 1e-6);
         assert_eq!(report.write_result, Some(Ok(())));
+        assert_eq!(take_writes(), [0.0, report.output]);
 
         // Still strict after a reserved grant: unreserved replacement is refused
         // and changes nothing.
@@ -491,15 +617,18 @@ mod tests {
             2,
             SessionConfig::new(reserved(1_000), t(0), t(500), policy()).unwrap(),
         );
+        let permission = DriverPermission::new(adapter.binding(), plain).unwrap();
         assert_eq!(
-            install(&mut adapter, plain, t(110)).unwrap_err(),
+            adapter.grant(permission, t(110)).unwrap_err(),
             PermissionError::ReservationRequired
         );
+        assert_eq!(take_writes(), []);
         assert_eq!(adapter.generation(), Some(g1));
         assert_eq!(adapter.status(), PermissionStatus::Granted);
+        assert!(adapter.requires_reserved_generations());
 
         // Replacement while granted: from the committed window, zero store calls.
-        // Neither the refused installs nor the ticks above touched the store.
+        // Neither the refused grants nor the ticks above touched the store.
         assert_eq!(take_calls(), (0, 0));
         let report = replace_from_window(&mut adapter, &mut reserver, template, t(120)).unwrap();
         assert_eq!(take_calls(), (0, 0));
@@ -518,8 +647,10 @@ mod tests {
             Some(Outcome::SafeState(SafeReason::GenerationMismatch))
         );
         assert_eq!(stale.output, 0.0);
+        assert_eq!(take_writes(), [0.0, 0.0]);
 
-        // An empty window refuses without store calls, poisoning or state change.
+        // An empty window refuses without store calls, driver writes, poisoning or
+        // state change.
         let refused =
             replace_from_window(&mut adapter, &mut reserver, template, t(140)).unwrap_err();
         assert_eq!(refused, StartupError::Reserve(ReserveError::CommitRequired));
@@ -528,6 +659,7 @@ mod tests {
             Remedy::CommitWhenSafe
         );
         assert_eq!(take_calls(), (0, 0));
+        assert_eq!(take_writes(), []);
         assert_eq!(reserver.status().poisoned, None);
         assert_eq!(reserver.status().durable_ceiling, (1u128 << 64) | 2);
         assert_eq!(adapter.generation(), Some(g2));

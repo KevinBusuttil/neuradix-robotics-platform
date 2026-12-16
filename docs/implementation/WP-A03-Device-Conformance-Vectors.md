@@ -1,7 +1,8 @@
 # WP-A03: Independent device conformance vectors and board result format
 
 **Status:** built in milestone step M02.04 on branch `claude/modest-clarke-leqhcd`, based on `main`
-at `8ad6f45` (the PR #44 merge). In review; not integrated. WP-A03 stays open: physical board
+at `8ad6f45` (the PR #44 merge), and integrated on `main` at `01ea453` through PR #45. The
+independent review is pending. WP-A03 stays open: physical board
 vectors, measured stack and timing, and the native MCU profile remain. Proposed owner: Embedded.
 Proposed independent reviewer: Contracts/runtime ([M01 decision record, section
 7](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages)).

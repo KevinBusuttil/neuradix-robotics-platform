@@ -15,9 +15,11 @@
 //! * explicit terminal shutdown, after which no driver I/O occurs.
 //!
 //! Each row separates the gate-selected output from the driver acknowledgement.
-//! Neither is physical thrust. The fixed generation is a simulation fixture; live
-//! startup reserves one durably first (a portable allocator exists, WP-A04.4:
-//! `neuradix_embedded_core::reservation` with `ActuatorAdapter::new_reserved`).
+//! Neither is physical thrust. The fixed generation is a simulation fixture that
+//! only the offline compatibility path accepts: a live adapter, from
+//! `ActuatorAdapter::new` or `new_reserved`, refuses unreserved permissions from
+//! its first grant, so live startup reserves a generation durably first
+//! (WP-A04.4: `neuradix_embedded_core::reservation`, `DriverPermission::reserved`).
 //! Board integration, a board reservation store and physical timing/reset
 //! validation remain separate requirements.
 #![forbid(unsafe_code)]

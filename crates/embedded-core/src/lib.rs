@@ -26,8 +26,11 @@
 //!   claimed). See [`actuator`].
 //! - [`reservation`] — re-export of `neuradix_command_core::reservation`: the
 //!   durable, allocation-free generation allocator trusted startup uses before
-//!   every activation. [`ActuatorAdapter::new_reserved`] refuses permissions that
-//!   were not made from a reservation token ([`DriverPermission::reserved`]).
+//!   every activation. A live [`ActuatorAdapter`] refuses, from its first grant,
+//!   permissions that were not made from a reservation token
+//!   ([`DriverPermission::reserved`]); simulation and replay adapters accept
+//!   unreserved permissions until their first reserved grant, and
+//!   [`ActuatorAdapter::new_reserved`] refuses them in every mode.
 //!
 //! # Example — link loss drives the local safe state
 //!

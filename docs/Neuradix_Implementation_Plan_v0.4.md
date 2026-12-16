@@ -135,7 +135,7 @@ For each package: open a bounded implementation PR referencing the WP ID, preser
 
 **Primary risk:** Host compiler conformance hiding AVR memory corruption.
 
-**Progress:** Uno numeric selection and actual AVR compile/link/rejection tests are integrated. Host boundary vectors pass. M02.04 (in review) adds [hand-written device vectors](implementation/WP-A03-Device-Conformance-Vectors.md), a C++ and Rust harness, the `NRXV1` board result format and a host checker; host runs match, and the AVR and bare-metal builds are compile-only. Physical Uno vectors, stack/timing measurements and the selected native MCU profile remain open.
+**Progress:** Uno numeric selection and actual AVR compile/link/rejection tests are integrated. Host boundary vectors pass. M02.04 (integrated, PR #45, `01ea453`) adds [hand-written device vectors](implementation/WP-A03-Device-Conformance-Vectors.md), a C++ and Rust harness, the `NRXV1` board result format and a host checker; host runs match, and the AVR and bare-metal builds are compile-only. Physical Uno vectors, stack/timing measurements and the selected native MCU profile remain open.
 
 <a name="wp-a04"></a>
 
@@ -156,6 +156,8 @@ For each package: open a bounded implementation PR referencing the WP ID, preser
 **A04.3 integrated:** PR #10 merged as `9dafdb7` after review of unchanged head `a81fab7` and passing current CI. Host and MCU slew share units-per-second semantics from runtime evaluation time, with explicit API migration and actual-gate changing-period conformance. See [A04.3 policy and evidence](implementation/WP-A04.3-Slew-Alignment.md): 88 focused and 236 workspace tests/doctests plus two AVR checks passed. Physical safe response, board integration and timing/resource evidence remain missing. WP-A04 remains **partial**, ACC-05 incomplete and **Gate A open**.
 
 **A04.4 integrated:** [PR #24](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/24) merged as `afe056d30d90254bb741f90b53f3efd42c772564`; [post-merge main CI 36523583284](https://github.com/KevinBusuttil/neuradix-robotics-platform/actions/runs/36523583284) passed. A portable, `no_std`, allocation-free durable generation reservation interface (`neuradix_command_core::reservation`), strict reserved grants on both actuator boundaries and a Linux host store, with fault-injection evidence. It maps the acceptance "Tests cover reboot/lease epoch" to restart and timer-rollover tests (E11, H10, E22, H13, R6) and ACC-05 "old leases cannot be resurrected" at software level only. See [A04.4 evidence](implementation/WP-A04.4-Generation-Reservation.md). A board store, the rig's physical safe response and timing/resource evidence remain; WP-A04 stays **partial** and **Gate A open**.
+
+**M02.05 (in review):** a live actuator adapter on the host and embedded boundaries now refuses unreserved permissions from its first grant, with no driver call; Simulation and Replay adapters keep unreserved permissions as the documented offline compatibility path. Before this step a live `new()` adapter accepted an unreserved first grant and drove its driver. See [reserved permissions from the first live grant](implementation/WP-A04-Live-Reserved-Startup.md), including its migration. Software only; WP-A04 stays **partial**.
 
 <a name="wp-a05"></a>
 

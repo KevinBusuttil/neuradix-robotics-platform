@@ -86,7 +86,7 @@ for target in "${targets[@]}"; do
   size_of=$("$nm" -S "$dir"/neuradix_example_embedded_actuator_target/*.o | grep -c FOOTPRINT || true)
   [[ "$size_of" -ge 1 ]] || { echo "footprint symbol missing" >&2; exit 1; }
   "$nm" -S --size-sort -C "$dir"/neuradix_example_embedded_actuator_target/*.o \
-    | grep -E 'embedded_actuator_target::(setup|install|control_step|revoke|shutdown|setup_reserved|open_reserver|reserve_and_install|replace_from_window)|GenerationReserver.*(open|reserve)' || true
+    | grep -E 'embedded_actuator_target::(control_step|revoke|shutdown|setup_reserved|open_reserver|reserve_and_install|replace_from_window)|GenerationReserver.*(open|reserve)' || true
   rm -rf "$dir"
 done
 echo "MCU actuator compilation evidence complete (no hardware execution)."

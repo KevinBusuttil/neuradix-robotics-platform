@@ -208,7 +208,7 @@ hard-real-time profile, fleet scale or enterprise HA claim follows from these te
 | Finding | Current result | Work package | State |
 |---|---|---|---|
 | Semantic hash / authored wire order | Canonical v2 layout and separate wire identity implemented; independent reordered-endpoint regression passes | A02 | Generator defect fixed; compact-channel binding integrated in WP-A02.1 (PR #26), with its digest-verification correction integrated (PR #27); legacy recording migration integrated in WP-A02.2 (PR #31); `record migrate` CLI integrated in WP-A02.3 (PR #32); channel-manifest tooling integrated in WP-A02.4 (PR #33); reference gateway integrated in [WP-A02.5](implementation/WP-A02-Reference-Gateway.md) (PR #34, `ffa6510`); RFC-0024 drafted as Proposed (M02.03), not adopted; WP-B06 sessions remain open |
-| AVR binary64 projection | Explicit Uno generation rejects binary64; portable header fails the real AVR compiler ABI guard | A03 | Unsafe projection fixed; physical board vectors, stack and timing remain open |
+| AVR binary64 projection | Explicit Uno generation rejects binary64; portable header fails the real AVR compiler ABI guard | A03 | Unsafe projection fixed; independent device vectors, harness and `NRXV1` board result format integrated with host runs only ([M02.04](implementation/WP-A03-Device-Conformance-Vectors.md), PR #45, `01ea453`); physical board vectors, stack and timing remain open |
 | Host authority/finite values | A04.1 integrated trusted evaluation time, private validated configuration, safe/final outputs; A04.2 integrated bounded command validity; A04.3 integrated physical-unit slew | A04 | Partial: board generation store (portable allocator and host store integrated in A04.4), board integration, physical safe response and timing/resource evidence remain open |
 | Worker bounds | PRs #11/#12 integrate bounded Linux I/O/cleanup and heartbeat/recovery; PR #13 adds per-process CPU/AS limits | A05 | Partial: PR #13 integrated; aggregate resources and additional OS/deployment work remain |
 | MCAP subset | PR #14 integrates bounded maintained import; PR #15 integrates bounded uncompressed output and independent export checks | A06 | Partial: bounded import/writer integrated; broader interchange/scale qualification remains |
@@ -221,7 +221,8 @@ audit is recorded in [Required tools and unavailable checks](implementation/WP-A
 (M02.02). Its follow-ups are fixed: the inventory self-test in M02.02a, the MCU allocator scan
 in M02.02b and the recording-tool checks in M02.02c. The independent Platform-lead review of
 M02.01 and M02.02 is pending. RFC-0024 is drafted as Proposed (M02.03) and awaits adoption
-through design review. WP-A02 and WP-A03 are partial; their full acceptance criteria are
+through design review. Independent device conformance vectors are integrated (M02.04, PR #45,
+`01ea453`); no board has run them. WP-A02 and WP-A03 are partial; their full acceptance criteria are
 unchanged. **Gate A remains open.**
 
 ## How to update this register

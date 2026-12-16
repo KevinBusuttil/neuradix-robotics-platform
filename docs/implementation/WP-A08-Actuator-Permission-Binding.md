@@ -81,7 +81,7 @@ installation fails without changing state or writing. Rebinding endpoint, holder
 capability or mode requires a new adapter. Restart must durably reserve a newer
 non-reused generation before ingress: use `ActuatorAdapter::new_reserved` with a
 token from `neuradix_safety::reservation` and the Linux file store ([WP-A04.4](WP-A04.4-Generation-Reservation.md), integrated
-through PR #24). Renewal
+through PR #24). Since [M02.05](WP-A04-Live-Reserved-Startup.md) a live `new` adapter is strict too. Renewal
 extends a currently active lease without resetting source age, sequence, watchdog,
 slew or evaluation-clock state. Replacement establishes safe output while retaining
 the gate-wide clock and updates its slew reference to the actual safe selection.
@@ -129,6 +129,8 @@ WP-A04.4 (integrated, PR #24) adds `DriverPermission::reserved`/`is_reserved`,
 `ActuatorBinding::reservation_key` and `PermissionError::{ReservationMismatch,
 ReservationRequired}` (breaking only for exhaustive matches). A legacy adapter that
 accepted a reserved grant refuses later unreserved grants. See [WP-A04.4](WP-A04.4-Generation-Reservation.md).
+[M02.05](WP-A04-Live-Reserved-Startup.md) makes every live adapter refuse unreserved permissions from its first grant;
+Simulation and Replay adapters keep the latch behaviour as the offline compatibility path.
 
 One binding/lease slot (including revoked watermark), three names of at most 128
 bytes, exactly two scalar constraints, one fixed driver-error latch and no internal
@@ -154,6 +156,8 @@ become protected; they must migrate explicitly and remove bypass handles.
 `cargo run --locked -p neuradix-safety --example guarded_actuator` demonstrates
 missing permission, trusted installation, authorized output, replay-mode denial,
 revocation and shutdown on an instrumented host test driver, with no device access.
+Since [M02.05](WP-A04-Live-Reserved-Startup.md) it first shows a live adapter refusing an unreserved permission, then runs
+the walkthrough on a Simulation binding.
 
 ## Verification evidence
 

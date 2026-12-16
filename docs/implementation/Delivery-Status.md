@@ -32,7 +32,8 @@ Step counts measure how work is organised, not percentage complete.
 | M02.02b | WP-A01 · MCU allocator scan | Built | Integrated on `main` at `7e2a414` (PR #42) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.02c |
 | M02.02c | WP-A01 · Recording-tool checks under optimisation | Built | Integrated on `main` at `61ebc3a` (PR #43) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.03 |
 | M02.03 | WP-A02 · Finish the wire decision | Built; RFC-0024 drafted as Proposed, not adopted | Integrated on `main` at `8ad6f45` (PR #44) | Evidence pending: independent Embedded review, then adoption of RFC-0024 by the platform lead through design review | Contracts/runtime, to be named | M02.04 |
-| M02.04 | WP-A03 · Build independent device conformance vectors | Built: vectors, harness, result format and host checker; no board run | In review on branch `claude/modest-clarke-leqhcd` | Evidence pending: independent Contracts/runtime review; physical Uno vectors and measured stack in M04.07 | Embedded, to be named | M02.05 |
+| M02.04 | WP-A03 · Build independent device conformance vectors | Built: vectors, harness, result format and host checker; no board run | Integrated on `main` at `01ea453` (PR #45) | Evidence pending: independent Contracts/runtime review; physical Uno vectors and measured stack in M04.07 | Embedded, to be named | M02.05 |
+| M02.05 | WP-A04 · Require reserved permissions at live startup | Built: live adapters need a reserved generation from the first grant; Simulation and Replay keep an explicit offline compatibility path | In review on `claude/modest-clarke-leqhcd` | Evidence pending: independent Embedded review | Safety/runtime, to be named | M02.06 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -995,13 +996,112 @@ binary64 refusal. ACC-02 is not met: host, compile and cross-build evidence only
 | Second follow-up: the Python check refuses malformed input | Eleven inputs: no vectors, a repeated vector or malformed case, an extra top-level or vector key, a repeated `format` key, a bad case name, a top-level list, a non-ASCII unit, a file that is not JSON, a missing file; then the nine edits above again | Each exits 1 with the `NRXV_INDEPENDENT_CHECK failed` line and no traceback; the fixture still passes | PASS: eleven of eleven, and the nine earlier edits still exit 1; the committed set exits 0 | Self |
 | Second follow-up: the listing guard is load-bearing | The guard loop made empty, then the suite run; separately, the ELF stripped with the guard kept | Each fails a test | PASS: removing the guard fails `soft_float_scan_refuses_blind_listings`; the stripped ELF fails the AVR test, whose message says that `avr-nm` does not list `main`; the source compares equal afterwards | Self |
 | Second follow-up: format, lints, workspace, docs, ignored list | As above, on the second follow-up tree | Clean; pass | PASS: fmt and clippy clean; 567 distinct tests passed (574 listed, 7 ignored), 0 failed, in 98 test binaries and doc-test suites, every result line reporting 0 failed; `cargo doc` clean; seven ignored tests | Self |
-| Second follow-up: CI on this branch | Run by the pull request's CI after this record was written | All five jobs pass | NOT RUN at recording time; see the pull request | CI |
+| Second follow-up: CI on this branch | Actions API: push run 49673106776 and pull-request run 49673122882 on `eff8920` (PR #45) | All five jobs pass | PASS: five of five in each run; the build-test log carries `NRXV_INDEPENDENT_CHECK`, the five host reports and `soft_float_scan_refuses_blind_listings`. Recorded in M02.05 | CI |
+| Automated pull-request review | The repository's code-review bot on `eff8920`, after the pull request was marked ready | Findings considered before merge | Completed with no findings. An automated review, not the independent Contracts/runtime review. Recorded in M02.05 | Automated |
+| `main` CI after PR #45 | Actions API: run 49729672082 on `01ea453` (push to `main`) | All five jobs pass | PASS: five of five jobs. Recorded in M02.05 | CI |
 | AVR run-time stack; AVR vectors in a simulator; physical Uno vectors | Need a simulator or an authorised board, operator and procedure | n/a | NOT RUN. A simulator run would be labelled simulated, never physical. The board run belongs to M04.07 | n/a |
 | Independent Contracts/runtime review | Not yet requested | n/a | NOT RUN | Contracts/runtime |
 
 **Missing evidence:** the independent Contracts/runtime review of M02.04; vectors run on a physical
 Uno and the selected 32-bit board, with measured stack and timing (M04.05 to M04.07); the native MCU
 profile (WP-B04).
+
+## M02.05 · WP-A04 · Require reserved permissions at live startup
+
+Recorded 16 December 2026 against `main` at `01ea453`, the PR #45 merge. Its `main` CI run
+49729672082 passed all five jobs. No other pull request was open.
+
+**Scope.** High risk: authority, persistent state, devices and recovery. Trace every public path
+through the host and embedded actuator adapters and the reservation module; reproduce the legacy
+grant before the first reserved grant; require a durable generation reservation from the first live
+grant on both adapters; keep offline callers on an explicit, documented compatibility path. Checks:
+the brief's scenarios and regression commands, the CI steps for these crates, source mutations, the
+workspace and an adversarial review.
+
+**Delivered** ([WP-A04 live reserved startup](WP-A04-Live-Reserved-Startup.md)):
+
+- `ExecutionMode::requires_reserved_generations()` in `neuradix-command-core`: `Live` is strict;
+  `Simulation` and `Replay` are the offline compatibility path. It is an exhaustive match, so a new
+  mode must choose its rule.
+- `ActuatorAdapter::new` on the host (`crates/safety`) and embedded (`crates/embedded-core`)
+  adapters takes its rule from the binding's mode. A live adapter refuses an unreserved permission
+  from its first grant with `ReservationRequired`, before the control-time and generation checks,
+  with no state change and no driver call. `new_reserved` stays strict in every mode. No signature
+  changes and no new error variant.
+- The firmware harness in `examples/embedded-actuator-target` drops `setup` and `install`, its
+  unreserved live path. `guarded_actuator` shows the live refusal first and runs its walkthrough on
+  the offline path.
+- Tests: H15 to H24 and E24 to E31 cover the brief's scenarios on live `new`; the existing actuator,
+  allocation, latch and harness suites now run on reserved tokens in Live mode, and the offline
+  latch tests run on Simulation adapters with live counterparts. The note maps each scenario to its
+  tests.
+- Notes: the new WP-A04 note with the public paths, rule, migration table and residuals; WP-A04.4,
+  both WP-A08 notes, the plan's A04 progress line and the embedded profile plan. M02.04 is now
+  integrated on `main` at `01ea453` (PR #45), and its follow-up, review and `main` CI runs are
+  recorded above. The capability register marks M02.04 integrated; M02.05 is not added before
+  integration. The merged-state inventory is unchanged.
+- Review follow-up: the four statements in three notes that still called M02.04 in review (the
+  WP-A03 note, the tool prerequisites note and, twice, the Gate A note) now say it is integrated; the WP-A04 note's
+  squatting consequence, rule 2 declaration, fixture wording and mutation counts are corrected; the
+  embedded profile plan no longer says the adapter checks store qualification; the embedded WP-A08
+  installation rule lists the reservation requirement; H15, H17, E24 and E26 check that a refusal
+  leaves the evaluation clock and the held output unchanged, before and after a lease is installed;
+  the embedded tests name their M02.05 scenarios instead of using letters. The host reservation
+  suite's harness serialises store handles with child spawns, which fixes a race that predates
+  this step (below).
+
+**Rule 2 overlap.** The Embedded role, the proposed reviewer, owns M02.04, which changed five files
+that this step also changes (the plan, this record, and the WP-A03, Gate A and tool prerequisites
+notes). In M02.04's text this step only changes its status to integrated, records its runs and
+replaces the next-step paragraph; its other edits there add M02.05's own entries. M02.04 is
+integrated, so no pending change of the reviewer's is altered, although M02.04's independent review
+is still open. The reviewer declares the overlap and, on this reading, can still take the review;
+the platform lead can assign another reviewer otherwise. The WP-A04 note names the files.
+
+**Migration.** Live callers that used `DriverPermission::new` move to the reserved startup routing in
+WP-A04.4. Storage-less or remote live receivers are unsupported in Live until they supply a store
+meeting contract C1 to C8, or run in Simulation or Replay. Deployments with earlier unreserved live
+history provision above the legacy maximum and open their first reserved boot with
+`RollbackDefense::Witness`. The note's migration table lists each case.
+
+**Checks traced:** WP-A04 acceptance "Tests cover reboot/lease epoch" and ACC-05 "old leases cannot be
+resurrected", at software level only: the restart scenarios run over a file store in two processes
+(host) and a fault-injecting store (embedded), not on a board or qualified store. WP-A04 stays
+partial.
+
+**Verification.** Checks ran on the working tree based on `01ea453`, on Linux with Rust 1.94.1,
+`RUSTFLAGS="-D warnings"` as in CI, and Python 3.13.18. The note gives the commands and results for
+the reproduction, the brief's commands, the CI steps, the MCU build, `no_std`, the release fault
+sweeps and the source mutations; they are summarised here.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #45 | Actions API, run 49729672082 on `01ea453` | All jobs pass | PASS, five of five | CI |
+| Reproduce the gap | Two scratch tests, not committed, on `01ea453` and then on the change | Accepted before; refused after | PASS: both adapters accepted an unreserved first live grant and drove the driver on `01ea453`; with the change both refuse it | Self |
+| Before migration | The existing suites with the source change only | The unreserved live fixtures fail | As expected: the host and embedded actuator suites, the allocation test, four latch tests, `guarded_actuator` and the harness `target_shaped_sequence` failed | Self |
+| Brief's regression commands | `cargo test --locked -p neuradix-safety --test actuator --test reservation --test freshness`; `cargo test --locked -p neuradix-embedded-core --test actuator --test actuator_alloc --test reservation`; `cargo run --locked -p neuradix-safety --example reserved_startup` | Pass | PASS: 10, 25 and 17; 14, 1 and 31; "reserved startup verified" | Self |
+| CI steps, MCU build, `no_std`, release fault sweeps | As listed in the note | Pass | PASS. The MCU build is compile evidence only | Self |
+| Source mutations | In the working tree, each restored and compared byte for byte; 24 more by the review agents in scratch copies | Each fails a suite | PASS: every mutation failed at least one suite. Three passed one suite and failed another; the gaps found in `guarded_actuator` and the harness are closed. First recorded as 6 in the working tree: there were 5, and the final review could not reproduce two of the counts in the note, which mixed child-process re-runs and doctests. The follow-up recounts the five on one tree and adds more, below | Self and automated |
+| Format and lints | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS: both clean | Self |
+| Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`; counted with `-- --list` | Pass | PASS: 586 distinct tests passed (593 listed, 7 ignored), 0 failed, in 98 test binaries and doc-test suites, every result line reporting 0 failed; the log's 636 passes include 50 from helper tests run again as child processes (first recorded as 634 and 48: two result lines garbled by interleaved child output were missed, as the final review found). The 19 more than M02.04's 567 are H15 to H24, E24 to E31 and the harness test `live_new_refuses_unreserved_first_grant`. The seven ignored tests are unchanged | Self |
+| Documentation build | `cargo doc --locked --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` | No warning | PASS | Self |
+| `neuradix-python` | Its test binaries run as an unprivileged user, because the sandbox refuses the resource set-up as root | Pass | 73 passed; 1 failed, `privileged_launcher_rejected`, which needs passwordless `sudo` that this sandbox lacks and CI provides. The crate is unchanged. CI runs it | Self |
+| Claim inventory | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md --self-test` | Pass | PASS: 30 of 30 mutations refused, 31 of 31 detector cases. The inventory is unchanged | Self |
+| Links, whitespace and privacy | A scripted check of relative links and anchors in the 8 changed Markdown files; `git diff --check`; a search of the added lines for emails, names, currency symbols and URLs other than this repository's | No broken link; no output; none | PASS: 0 broken among 391 relative links and anchors; `git diff --check` clean; no match in 2,709 added lines | Self |
+| Automated adversarial review | Three reviewers on `6fe088b` (source and authority paths; tests; evidence and documents), each followed by a verifier that tried to refute every finding | Findings verified before they are applied | PASS: the review ran and a verifier judged every finding. 13 findings, 11 distinct after merging two pairs reported by two reviewers each, all confirmed, none refuted. No path to a live driver without a reservation was found. Six minor: a refusal that inhibits the gate or advances its clock passed every suite, contrary to the documented "no state change"; the note overstated the squatting consequence (only `u128::MAX` blocks every later reserved grant); the embedded profile plan said the adapter makes a board wait for a qualified store, which the adapter does not check; four statements in three notes still called M02.04 in review; the note said rule 2 does not apply, but two files overlapped with M02.04 (the follow-up's own status fixes bring the overlap to five); and the next step's WP-A04 closing conditions were incomplete. Five nits: the mutation counts, the child-process count, the fixture wording and contract, the embedded WP-A08 installation rule, and scenario letters in the embedded tests. All are applied in the follow-up | Automated |
+| CI on this branch | Actions API: push run 49738296265 and pull-request run 49738355975 on `6fe088b` (PR #46) | All five jobs pass | PASS: five of five in each run. The build-test log shows H15 to H24, E24 to E31, the harness test `live_new_refuses_unreserved_first_grant` and the `guarded_actuator` live refusal; the MCU job reports no provisioning feature or symbol | CI |
+| Follow-up: changed tests | `cargo test --locked -p neuradix-safety --test actuator --test reservation --test freshness`; `cargo test --locked -p neuradix-embedded-core --test actuator --test actuator_alloc --test reservation`; the harness; `reserved_startup` and `guarded_actuator` | Pass | PASS: 10, 25 and 17; 14, 1 and 31; the harness 4; "reserved startup verified"; `guarded_actuator` shows the live refusal with 0 driver writes | Self |
+| Follow-up: source mutations | Eleven changes, each applied in the working tree, then `neuradix-command-core --lib`, the `neuradix-safety` and `neuradix-embedded-core` targets and doctests, the MCU harness and three examples run; each file restored and compared. Distinct tests counted, doctests included, child-process re-runs not | Each fails tests | PASS, eleven of eleven. Live `new` not strict on the host: 7 tests fail and `guarded_actuator` exits with an error. On the embedded adapter: 15 fail, 2 of them in the harness. Simulation and Replay strict: 10 fail, one a doctest, and `guarded_actuator` and `embedded-propulsion` exit with an error. The reservation check after the lease installation: 11 embedded tests fail, 2 in the harness; on the host 9 fail and `guarded_actuator` exits with an error. A refusal that inhibits the gate (which advances its clock) or, before a lease is installed, advances the embedded pending clock: H15, H17, E24 and E26 fail; on `6fe088b` it failed nothing. Five narrower variants, added after the follow-up check: the host clock advanced on every refusal fails H15 and H17, and only with a lease installed fails H17; the embedded installed gate's clock fails E26, the pending clock E24, and an inhibit of the installed gate E26. The sources compared equal afterwards | Self |
+| Follow-up: format, lints, workspace, docs | As above, on the follow-up tree | Clean; pass | PASS: fmt and clippy clean; 586 distinct tests passed (593 listed, 7 ignored), 0 failed, in 98 test binaries and doc-test suites; the log's 636 passes include 50 child-process re-runs; `cargo doc` clean. The follow-up adds assertions, not tests | Self |
+| Follow-up: links, whitespace and privacy | As above, over the 11 changed Markdown files and the whole diff from `01ea453` | No broken link; no output; none | PASS: 0 broken among 415 relative links and anchors; `git diff --check 01ea453` clean; no match in 2,862 added lines | Self |
+| Automated check of the follow-up | Two agents on the follow-up before its commit, one for code and tests and one for evidence and documents, each asked to show a resolution incomplete or a new claim false; both re-ran mutations in scratch copies | Every finding resolved | PASS after correction: 12 of 13 findings resolved and 1 partly (the rule 2 declaration understated this step's edits in the shared files). 8 new findings, 6 distinct after merging two that both agents reported. Two minor: a refusal that advanced the clock of an installed gate still passed every suite, because H17 and E26 refused before their next tick; and the review row above miscounted its own findings. Four nits: the rule 2 wording; "four notes" for four statements in three notes; the description of the inhibit mutation and "recounts all six"; a broken comment wrap. All are applied before this commit: H17 and E26 now refuse at a time later than their idle tick, which the narrower mutations above confirm | Automated |
+| Host reservation suite under load | The suite's test binary run 12 at a time on 4 cores, on `01ea453` and on the follow-up tree before and after a harness fix; separately, run one at a time | No failure | FAIL before the fix, PASS after. One at a time, 0 of 200 runs failed. Under load, 10 of 300 runs failed on `01ea453` and 9 of 300 on the follow-up tree, each because a child's store open was refused as `Locked` (H6, H10, H20). A child forked by one test kept another test's directory lock until it exec'd. The harness now holds a process-wide gate for each test with a scenario directory and takes it around every other spawn; with it, 0 of 600 loaded runs failed. The code agent first saw this in about 1 of 23 runs. The race predates this step: H6 and H10 come from WP-A04.4, and CI has not shown it | Self |
+| Follow-up: CI on this branch | Not yet run when recorded | All five jobs pass | NOT RUN | CI |
+| Independent Embedded review | Not yet requested | n/a | NOT RUN | Embedded |
+
+**Missing evidence:** the independent Embedded review of M02.05; a store qualified against contract
+C1 to C8 on a board, and restart and power-loss tests on hardware (WP-B04 and WP-B05); attestation
+of the live descriptor, which this step treats as trusted.
 
 
 ## Next step
@@ -1010,9 +1110,12 @@ M02.02 is built with all its follow-ups. It closes when the independent Platform
 M02.01 and M02.02 is complete; then reconcile the notes that still call the optional-tool audit
 open or partial (listed under M02.02). M02.03 is integrated, and RFC-0024 is Proposed. WP-A02 stays
 open until the independent Embedded review and adoption through design review; M02.11 and the M02
-decision record its status. M02.04 is built and in review; WP-A03 stays open until physical Uno
-vectors, measured stack and timing, and an independent review. The next step is
-**M02.05 · WP-A04 · Require reserved permissions at live startup**: trace every public path through
-the host and embedded actuator adapters and the reservation crate, reproduce the legacy grant
-before the first reserved grant, require durable generation reservation from the first live grant
-on both adapters, and keep viable offline callers on an explicit, documented compatibility path.
+decision record its status. M02.04 is integrated; WP-A03 stays open until physical Uno vectors,
+measured stack and timing, and an independent review. M02.05 is built and in review; WP-A04 stays
+partial until the independent Embedded review, a qualified board generation store and board
+integration, the rig's physical safe response, and timing and resource evidence. The next step is
+**M02.06 · WP-A08 · Bind a validated graph to runtime authority**: use graph resolution and
+configuration identities to build a narrow trusted binding path that binds target, port, direction,
+mode, hardware identity and permitted driver to the reviewed deployment and reuses the A04 grants,
+so that no graph role or component name confers access and physical dispatch stays unreachable from
+simulated or replayed inputs.
