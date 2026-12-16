@@ -96,3 +96,50 @@ pub fn run_rust(dir: &TempDir, source: &str) {
     );
     success(Command::new(bin).current_dir(&dir.0).output().unwrap());
 }
+
+/// Compile `sources` (already written in `dir`) with the host C++ compiler and
+/// `flags`, run the program and return its standard output.
+pub fn run_cpp_program(dir: &TempDir, sources: &[&str], flags: &[&str]) -> String {
+    let compiler = require_compiler(&["g++", "c++", "clang++"]);
+    let bin = dir.0.join("cpp-program");
+    success(
+        Command::new(compiler)
+            .args(["-std=c++11", "-Wall", "-Wextra", "-Werror"])
+            .args(flags)
+            .args(sources.iter().map(|s| dir.0.join(s)))
+            .arg("-o")
+            .arg(&bin)
+            .output()
+            .unwrap(),
+    );
+    let output = success(Command::new(bin).current_dir(&dir.0).output().unwrap());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// Compile `source` as a Rust 2024 program, run it and return its standard
+/// output.
+pub fn run_rust_program(dir: &TempDir, source: &str) -> String {
+    let source_path = dir.0.join("main.rs");
+    let bin = dir.0.join("rust-program");
+    std::fs::write(&source_path, source).unwrap();
+    success(
+        Command::new("rustc")
+            .args(["--edition=2024", "-Dwarnings"])
+            .arg(&source_path)
+            .arg("-o")
+            .arg(&bin)
+            .output()
+            .unwrap(),
+    );
+    let output = success(Command::new(bin).current_dir(&dir.0).output().unwrap());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// The independent tiny-telemetry device vector set, as exact file bytes.
+pub fn tiny_vector_file() -> Vec<u8> {
+    std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/tiny-telemetry.vectors.json"),
+    )
+    .unwrap()
+}

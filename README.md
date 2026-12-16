@@ -67,8 +67,8 @@ codec fixes from the remaining acceptance work. Gate A is still open.
 
 - Rust toolchain **1.94.1** (pinned in `rust-toolchain.toml`; `rustup` installs it
   automatically). Edition 2024.
-- A host C++ compiler (`g++`, `c++` or `clang++`) is required by the code-generation conformance tests.
-- `python3` is required by the Python worker tests, the Python SDK suite and the Python example. A missing or failing interpreter fails them; no worker test skips. Run the worker suites as an unprivileged user, because the trusted launcher refuses root. The privilege-rejection test also needs passwordless `sudo -n` for that user.
+- A host C++ compiler (`g++`, `c++` or `clang++`) is required by the code-generation conformance tests. The default `device_vectors` test also builds under AddressSanitizer and UndefinedBehaviorSanitizer, so the compiler's sanitizer runtimes (on Linux, `libasan` and `libubsan`) must be installed.
+- `python3` is required by the Python worker tests, the Python SDK suite, the Python example and the independent device-vector check (`crates/embedded-codegen/tests/fixtures/check_device_vectors.py`, standard library only). A missing or failing interpreter fails them; no worker test skips. Run the worker suites as an unprivileged user, because the trusted launcher refuses root. The privilege-rejection test also needs passwordless `sudo -n` for that user.
 - `gcc-avr`, `avr-libc` and `binutils-avr` are required for the separate ATmega328P conformance gate.
 - [Required tools and unavailable checks](docs/implementation/WP-A01-Tool-Prerequisites.md) lists the required tools for each toolchain, what happens when one is missing and which tests are ignored by default.
 
@@ -81,8 +81,14 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo doc --locked --workspace --no-deps
 
-# Explicit AVR gate (compile/link and ABI rejection; requires AVR tools):
+# Explicit AVR gate (compile/link, ABI rejection and the device-vector harness build; requires AVR tools):
 cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture
+
+# Bare-metal build of the generated no_std codec and device-vector harness (requires the MCU targets):
+cargo test --locked -p neuradix-embedded-codegen --test mcu_nostd -- --ignored --nocapture
+
+# Independent check of the device-vector set, without Neuradix code (standard-library Python):
+python3 -I crates/embedded-codegen/tests/fixtures/check_device_vectors.py crates/embedded-codegen/tests/fixtures/tiny-telemetry.vectors.json crates/embedded-codegen/tests/fixtures/tiny-telemetry.yaml
 ```
 
 ## CLI examples

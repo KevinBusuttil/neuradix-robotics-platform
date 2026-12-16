@@ -82,6 +82,15 @@ jobs:
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test channel
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --bin neuradix publish
 
+      # The Python check imports no Neuradix code: it derives the schema and wire
+      # IDs from the contract YAML and re-derives every vector. --nocapture keeps
+      # the host C++ and Rust NRXV_HOST_*_REPORT lines in this log.
+      - name: Independent device vectors and host projection reports
+        run: |
+          python3 --version
+          timeout --signal=TERM --kill-after=5s 30s python3 -I crates/embedded-codegen/tests/fixtures/check_device_vectors.py crates/embedded-codegen/tests/fixtures/tiny-telemetry.vectors.json crates/embedded-codegen/tests/fixtures/tiny-telemetry.yaml
+          timeout --signal=TERM --kill-after=5s 300s cargo test --locked -p neuradix-embedded-codegen --test device_vectors -- --nocapture
+
       # The example checks its own outcomes (exit 1 on any unexpected result).
       # A self-consistent manifest that disagrees with the expected routes must
       # be refused before any traffic: exit 2, the contract error on stderr and
@@ -212,6 +221,8 @@ jobs:
           rustup component add llvm-tools
       - name: Build no_std actuator boundary and scan for heap allocator references
         run: timeout --signal=TERM --kill-after=5s 300s ./tools/ci/mcu_actuator.sh
+      - name: Build generated no_std codec and device vector harness for bare-metal targets
+        run: timeout --signal=TERM --kill-after=5s 300s cargo test --locked -p neuradix-embedded-codegen --test mcu_nostd -- --ignored --nocapture
 
   avr-codegen:
     name: Arduino Uno codec ABI
@@ -227,5 +238,6 @@ jobs:
           sudo apt-get install --no-install-recommends -y gcc-avr avr-libc binutils-avr
           avr-g++ --version
           avr-size --version
-      - name: Verify actual ATmega328P numeric ABI and supported scalar build
+          dpkg-query -W gcc-avr avr-libc binutils-avr
+      - name: Verify actual ATmega328P numeric ABI, binary64 refusal and device vector harness build
         run: cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture

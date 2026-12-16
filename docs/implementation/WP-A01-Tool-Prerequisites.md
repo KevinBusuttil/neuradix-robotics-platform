@@ -4,7 +4,10 @@
 [`7d360d0`](https://github.com/KevinBusuttil/neuradix-robotics-platform/commit/7d360d084dc9a5072f2a2e3110ca624b676083b9)
 (the PR #37 merge) with this step's change to `crates/python/tests/worker.rs`. WP-A01 stays
 partial until the independent Platform-lead review of M02.01 and M02.02 is done. The
-follow-ups M02.02a, M02.02b and M02.02c below are fixed. Gate A stays open.
+follow-ups M02.02a, M02.02b and M02.02c below are fixed. Gate A stays open. M02.04 added the
+device-vector tests to the C++, AVR and MCU rows, its independent Python check to the Python row,
+and two ignored tests, one AVR and one MCU; it is in review, not integrated (see the
+[delivery status](Delivery-Status.md)).
 
 This note defines what a check does when a tool it needs is missing, for Rust, Python, C++, AVR,
 the MCU cross-builds and the independent recording tools. The audit behind it read every test
@@ -20,7 +23,7 @@ and is listed by name as not run. A missing or failing tool never produces a pas
 
 - **Development run:** `cargo test --locked --workspace` and the other commands in the
   [README](../../README.md#build-and-test), on a contributor's machine. A missing tool fails the
-  test that needs it. The five tests listed under [Ignored tests](#ignored-tests) do not run by
+  test that needs it. The seven tests listed under [Ignored tests](#ignored-tests) do not run by
   default; libtest lists each as `ignored` with its reason, so they are never counted as passed.
 - **Required release check:** every job in `.github/workflows/rust.yml`, run on the revision to
   be released. Every step must pass. Each job installs or checks its main tools before using
@@ -36,12 +39,12 @@ same way in both.
 
 | Toolchain | Tools | Checks that use them | Tool missing, development run | Required release check |
 |---|---|---|---|---|
-| Rust | Rust 1.94.1 from `rust-toolchain.toml`, with `rustfmt` and `clippy`. `rustc` also compiles the generated Rust consumers in `neuradix-embedded-codegen:wire_compatibility`. | Every cargo command | Cargo does not run, or the test fails | Four jobs have a toolchain step that installs the pinned toolchain through `rustup show` and prints its version. The *Arduino Uno codec ABI* job has none: rustup installs the toolchain at its first cargo command. |
-| Python | `python3` on `PATH` | The `neuradix-python` suites `worker`, `heartbeat`, `bounded` and `resources`; the Python SDK `unittest` suite in `python/tests`; the `python-worker` example | Each fails. Before M02.02 the four `worker` tests returned early and reported a pass. | *Required host conformance tools* runs `python3 --version` before any test. *Bounded Python worker regressions*, *Tests (workspace)* and *Migrated command examples* then run the checks. |
+| Rust | Rust 1.94.1 from `rust-toolchain.toml`, with `rustfmt` and `clippy`. `rustc` also compiles the generated Rust consumers in `neuradix-embedded-codegen:wire_compatibility` and `:device_vectors`. | Every cargo command | Cargo does not run, or the test fails | Four jobs have a toolchain step that installs the pinned toolchain through `rustup show` and prints its version. The *Arduino Uno codec ABI* job has none: rustup installs the toolchain at its first cargo command. |
+| Python | `python3` on `PATH` | The `neuradix-python` suites `worker`, `heartbeat`, `bounded` and `resources`; the Python SDK `unittest` suite in `python/tests`; the `python-worker` example; `crates/embedded-codegen/tests/fixtures/check_device_vectors.py`, standard library only, which is not a cargo test | Each fails. Before M02.02 the four `worker` tests returned early and reported a pass. | *Required host conformance tools* runs `python3 --version` before any test. *Independent device vectors and host projection reports*, *Bounded Python worker regressions*, *Tests (workspace)* and *Migrated command examples* then run the checks. |
 | Linux launcher privilege rejection | Passwordless `sudo -n` from an unprivileged user | `neuradix-python:resources`, test `privileged_launcher_rejected` | Fails; it is never skipped | *Required host conformance tools* runs `sudo -n true`. The runner user has passwordless `sudo`. |
-| C++ | `g++`, `c++` or `clang++` | `neuradix-embedded-codegen:conformance` and `:wire_compatibility` | Fails: `C++ conformance requires g++, c++, or clang++`, or `required test compiler missing` | *Required host conformance tools* runs `g++ --version` |
-| AVR | `avr-g++` and `avr-size`, from `gcc-avr`, `avr-libc` and `binutils-avr` | The two tests in `neuradix-embedded-codegen:avr` | Ignored by default and listed with the reason. Run with `--ignored`, a missing compiler fails both tests. | Job *Arduino Uno codec ABI* installs the packages, prints both versions and runs the two tests once |
-| MCU cross-builds | Rust targets `thumbv6m-none-eabi`, `thumbv7em-none-eabihf` and `riscv32imc-unknown-none-elf`; `llvm-nm` from the `llvm-tools` component, or else a system `llvm-nm` | `tools/ci/mcu_actuator.sh`, which is not a cargo test | The script uses `set -euo pipefail`. A missing target fails the build, and a missing `llvm-nm` exits 1. The allocator, manifest-digest and provisioning-symbol checks capture the `llvm-nm` listing before searching it, so a failing `llvm-nm` stops the script; an allocator listing without an undefined symbol fails as blind. The footprint check fails unless the footprint symbol is listed. Before [M02.02b](#follow-ups), a failing `llvm-nm` read as `no heap allocator references`. | Job *MCU actuator cross-compilation* adds the targets and the component, then runs the script |
+| C++ | `g++`, `c++` or `clang++`; `:device_vectors` also needs the AddressSanitizer and UndefinedBehaviorSanitizer runtimes | `neuradix-embedded-codegen:conformance`, `:wire_compatibility` and `:device_vectors` | Fails: `C++ conformance requires g++, c++, or clang++`, or `required test compiler missing` | *Required host conformance tools* runs `g++ --version` |
+| AVR | `avr-g++`, `avr-gcc`, `avr-size` and `avr-nm`, from `gcc-avr`, `avr-libc` and `binutils-avr` | The three tests in `neuradix-embedded-codegen:avr` | Ignored by default and listed with the reason. Run with `--ignored`, a missing compiler fails all three tests, a missing `avr-size` fails both build tests, and a missing `avr-gcc` or `avr-nm` fails the device-vector test. | Job *Arduino Uno codec ABI* installs the packages, prints the compiler and `avr-size` versions and the three package versions, and runs the three tests once |
+| MCU cross-builds | Rust targets `thumbv6m-none-eabi`, `thumbv7em-none-eabihf` and `riscv32imc-unknown-none-elf`; `llvm-nm` from the `llvm-tools` component, or else a system `llvm-nm` | `tools/ci/mcu_actuator.sh`, which is not a cargo test; the ignored test `neuradix-embedded-codegen:mcu_nostd`, which needs only the targets | The script uses `set -euo pipefail`. A missing target fails the build, and a missing `llvm-nm` exits 1. The allocator, manifest-digest and provisioning-symbol checks capture the `llvm-nm` listing before searching it, so a failing `llvm-nm` stops the script; an allocator listing without an undefined symbol fails as blind. The footprint check fails unless the footprint symbol is listed. Before [M02.02b](#follow-ups), a failing `llvm-nm` read as `no heap allocator references`. Run with `--ignored`, `mcu_nostd` fails with `required target missing` for a missing target. | Job *MCU actuator cross-compilation* adds the targets and the component, then runs the script and `mcu_nostd` |
 | Independent recording tools | For `generate.py` and `verify_export.py`: a Python 3.13 virtual environment with `mcap` 1.3.1, `lz4` 4.4.4 and `zstandard` 0.23.0 from `crates/record/tests/fixtures/requirements.txt`. `memory.py` runs on the runner's `python3` with the standard library only. GNU time at `/usr/bin/time` for `memory.py` and `verify_export.py`. | `generate.py --check`, `memory.py` and `verify_export.py` in `crates/record/tests/fixtures`. These are not cargo tests; the Rust tests read the committed hex fixtures. | A missing package fails the import, a different version fails the version check, and a missing `/usr/bin/time` fails the run. Every check exits non-zero when it fails, also under `python -O` or `PYTHONOPTIMIZE`. Before [M02.02c](#follow-ups) the checks were bare `assert`s, which those options remove. | Steps *Pinned Python for independent MCAP fixtures*, *Independent MCAP fixtures and bounded import* and *Independent MCAP export and bounded writer memory* |
 
 The trusted Python launcher refuses to run as root. Run as root, the `neuradix-python` suites
@@ -65,12 +68,13 @@ tools. It is a diagnostic, not a check, and it does not fail when a tool is miss
 
 ## Ignored tests
 
-`cargo test --locked --workspace -- --ignored --list` lists five tests. Each runs in exactly one
+`cargo test --locked --workspace -- --ignored --list` lists seven tests. Each runs in exactly one
 required job, and no other step passes `--ignored` or `--include-ignored`.
 
 | Target | Tests | Reason given | Run by |
 |---|---|---|---|
-| `neuradix-embedded-codegen:avr` | `avr_compiles_and_links_supported_scalars_within_uno_memory`, `avr_rejects_portable_binary64_header_with_explicit_diagnostic` | requires gcc-avr and avr-libc; mandatory in the AVR CI job | Job *Arduino Uno codec ABI*: `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture` |
+| `neuradix-embedded-codegen:avr` | `avr_compiles_and_links_supported_scalars_within_uno_memory`, `avr_compiles_independent_device_vector_harness_within_uno_memory`, `avr_rejects_portable_binary64_header_with_explicit_diagnostic` | requires gcc-avr and avr-libc; mandatory in the AVR CI job | Job *Arduino Uno codec ABI*: `cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture` |
+| `neuradix-embedded-codegen:mcu_nostd` | `generated_codec_and_device_harness_build_for_bare_metal_targets` | requires the bare-metal Rust targets; mandatory in the MCU CI job | Job *MCU actuator cross-compilation*: `cargo test --locked -p neuradix-embedded-codegen --test mcu_nostd -- --ignored --nocapture` |
 | `neuradix-command-core:reservation_faults` | `f6_single_fault_full`, `f7_double_fault_sampled`, `f8_seeded_campaign_long` | release fault sweep (CI job reservation-faults) | Job *Generation reservation fault campaign (release)*: `cargo test --locked --release -p neuradix-command-core --test reservation_faults -- --ignored --nocapture` |
 
 ## Follow-ups
