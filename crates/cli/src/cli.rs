@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 use crate::app::contract::{CppTarget, Language};
 use crate::render::OutputFormat;
@@ -86,6 +86,31 @@ pub enum Command {
     },
 }
 
+/// Read bounds for a native (`.nrec`) recording, shared by every command that
+/// loads one. They can only be lowered. MCAP input keeps its own import limits.
+#[derive(Debug, Clone, Copy, Args)]
+pub struct NativeLimitArgs {
+    /// Lower the native (.nrec) container byte cap (default and maximum 256 MiB).
+    /// MCAP input keeps its own import limits.
+    #[arg(
+        long = "max-input-bytes",
+        default_value_t = neuradix_record::NativeReadLimits::DEFAULT_MAX_BYTES,
+        value_parser = clap::value_parser!(u64)
+            .range(1..=neuradix_record::NativeReadLimits::DEFAULT_MAX_BYTES)
+    )]
+    pub max_input_bytes: u64,
+
+    /// Lower the native (.nrec) record-count cap (default and maximum 1048576).
+    /// MCAP input keeps its own import limits.
+    #[arg(
+        long = "max-records",
+        default_value_t = neuradix_record::NativeReadLimits::DEFAULT_MAX_RECORDS as u64,
+        value_parser = clap::value_parser!(u64)
+            .range(1..=neuradix_record::NativeReadLimits::DEFAULT_MAX_RECORDS as u64)
+    )]
+    pub max_records: u64,
+}
+
 /// `neuradix studio ...` subcommands.
 #[derive(Debug, Subcommand)]
 pub enum StudioCommand {
@@ -93,6 +118,10 @@ pub enum StudioCommand {
     Timeline {
         /// The recording file (native `.nrec` or MCAP).
         file: PathBuf,
+
+        /// Native read bounds.
+        #[command(flatten)]
+        limits: NativeLimitArgs,
     },
 
     /// Extract a plottable scalar series from the command-lineage channel.
@@ -107,6 +136,10 @@ pub enum StudioCommand {
         /// The channel id to read (defaults to the command-lineage channel).
         #[arg(long)]
         channel: Option<u16>,
+
+        /// Native read bounds.
+        #[command(flatten)]
+        limits: NativeLimitArgs,
     },
 }
 
@@ -137,6 +170,10 @@ pub enum ExplainCommand {
         /// The time of interest, in nanoseconds since the domain epoch.
         #[arg(long)]
         at: i128,
+
+        /// Native read bounds.
+        #[command(flatten)]
+        limits: NativeLimitArgs,
     },
 }
 
@@ -147,6 +184,10 @@ pub enum RecordCommand {
     Inspect {
         /// The recording file to inspect.
         file: PathBuf,
+
+        /// Native read bounds.
+        #[command(flatten)]
+        limits: NativeLimitArgs,
     },
 
     /// Re-encode a recording as MCAP for external tooling (Foxglove, ROS 2).
@@ -157,6 +198,10 @@ pub enum RecordCommand {
         /// The MCAP file to write.
         #[arg(long = "out")]
         out: PathBuf,
+
+        /// Native read bounds.
+        #[command(flatten)]
+        limits: NativeLimitArgs,
     },
 
     /// Migrate legacy (c8aa467) declaration-order scalar payloads in a native
@@ -208,6 +253,10 @@ pub enum ReplayCommand {
         /// Fail with the determinism exit code if the replay digest differs.
         #[arg(long = "expect-digest")]
         expect_digest: Option<String>,
+
+        /// Native read bounds.
+        #[command(flatten)]
+        limits: NativeLimitArgs,
     },
 }
 

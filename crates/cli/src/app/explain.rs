@@ -1,7 +1,9 @@
 //! The `explain` command: reconstruct a command's causal lineage from a recording.
 
+use std::collections::HashMap;
 use std::path::Path;
 
+use neuradix_record::{NativeReadLimits, RawRecord};
 use neuradix_safety::{CommandLineage, LINEAGE_CHANNEL};
 use serde_json::{Value, json};
 
@@ -14,33 +16,50 @@ use crate::exit::ExitCode;
 /// Selects the command-lineage record nearest `at_nanos` and renders its causal
 /// chain: originating sensor input -> requested command -> authority/constraint
 /// outcome -> applied value.
-pub fn command(file: &Path, at_nanos: i128) -> Result<Outcome, AppError> {
-    let loaded = load(file)?;
+///
+/// Native input is bounded by `limits`. Every lineage record is decoded once,
+/// whatever the manifest says: a channel id the manifest lists more than once
+/// is read once, in the order of its first listing.
+pub fn command(file: &Path, at_nanos: i128, limits: NativeReadLimits) -> Result<Outcome, AppError> {
+    let loaded = load(file, limits)?;
     let recording = loaded.recording();
 
-    // Collect lineage records from the well-known lineage channel(s).
-    let lineage_channels: Vec<u16> = recording
-        .manifest()
-        .channels
-        .iter()
-        .filter(|c| c.name == LINEAGE_CHANNEL)
-        .map(|c| c.id)
-        .collect();
-
-    let mut entries: Vec<CommandLineage> = Vec::new();
-    for channel in lineage_channels {
-        for record in recording.records_for(channel) {
-            let lineage = CommandLineage::from_json_bytes(&record.payload).map_err(|e| {
-                AppError::message(
-                    ExitCode::GeneralFailure,
-                    format!("corrupt command-lineage record: {e}"),
-                )
-            })?;
-            entries.push(lineage);
+    // The well-known lineage channel(s), each id once, in first-listed order.
+    let mut slots: HashMap<u16, usize> = HashMap::new();
+    for channel in &recording.manifest().channels {
+        if channel.name == LINEAGE_CHANNEL {
+            let next = slots.len();
+            slots.entry(channel.id).or_insert(next);
         }
     }
 
-    if entries.is_empty() {
+    // Group the lineage records by channel in one pass, keeping recorded order.
+    let mut grouped: Vec<Vec<&RawRecord>> = vec![Vec::new(); slots.len()];
+    for record in recording.records() {
+        if let Some(&slot) = slots.get(&record.channel_id) {
+            grouped[slot].push(record);
+        }
+    }
+
+    // Select the lineage record closest in time to the requested instant; the
+    // first of equally close records wins. Every record is decoded, so a
+    // corrupt one is reported even when it would not be chosen.
+    let mut chosen: Option<(u128, CommandLineage)> = None;
+    for record in grouped.into_iter().flatten() {
+        let lineage = CommandLineage::from_json_bytes(&record.payload).map_err(|e| {
+            AppError::message(
+                ExitCode::GeneralFailure,
+                format!("corrupt command-lineage record: {e}"),
+            )
+        })?;
+        // `abs_diff` cannot overflow, unlike a subtraction of extreme instants.
+        let distance = lineage.at_nanos.abs_diff(at_nanos);
+        if chosen.as_ref().is_none_or(|(best, _)| distance < *best) {
+            chosen = Some((distance, lineage));
+        }
+    }
+
+    let Some((_, chosen)) = chosen else {
         return Err(AppError::message(
             ExitCode::GeneralFailure,
             format!(
@@ -48,13 +67,29 @@ pub fn command(file: &Path, at_nanos: i128) -> Result<Outcome, AppError> {
                 file.display()
             ),
         ));
+    };
+    // The report holds both instants as JSON numbers, which serde_json limits
+    // to the signed or unsigned 64-bit range; building it outside that range
+    // used to panic. Only this step changes: every earlier error stands.
+    if !reportable(at_nanos) {
+        return Err(AppError::message(
+            ExitCode::InvalidUse,
+            format!(
+                "`--at` {at_nanos} ns cannot be reported: {}",
+                reportable_range()
+            ),
+        ));
     }
-
-    // Select the lineage record closest in time to the requested instant.
-    let chosen = entries
-        .iter()
-        .min_by_key(|e| (e.at_nanos - at_nanos).unsigned_abs())
-        .expect("entries is non-empty");
+    if !reportable(chosen.at_nanos) {
+        return Err(AppError::message(
+            ExitCode::GeneralFailure,
+            format!(
+                "command-lineage record at {} ns cannot be reported: {}",
+                chosen.at_nanos,
+                reportable_range()
+            ),
+        ));
+    }
 
     let requested = if chosen.requested.is_finite() {
         json!(chosen.requested)
@@ -98,4 +133,14 @@ pub fn command(file: &Path, at_nanos: i128) -> Result<Outcome, AppError> {
     });
 
     Ok(Outcome::new(data))
+}
+
+/// Whether the JSON report can hold `nanos` as a number: serde_json takes a
+/// signed or an unsigned 64-bit integer.
+fn reportable(nanos: i128) -> bool {
+    (i128::from(i64::MIN)..=i128::from(u64::MAX)).contains(&nanos)
+}
+
+fn reportable_range() -> String {
+    format!("instants must be between {} and {} ns", i64::MIN, u64::MAX)
 }

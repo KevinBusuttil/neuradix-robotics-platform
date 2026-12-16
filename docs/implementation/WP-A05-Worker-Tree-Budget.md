@@ -1,7 +1,7 @@
 # WP-A05: An aggregate budget for a worker's process tree
 
-**Status:** built in milestone step M02.07, in review on branch `claude/modest-clarke-leqhcd`. Not
-integrated. The independent Runtime review is pending. Host software only: no board, rig or
+**Status:** built in milestone step M02.07 and integrated on `main` at `40e1a4f` (PR #48). The
+independent Runtime review is pending. Host software only: no board, rig or
 deployment supervisor is involved. WP-A05 and ACC-09 stay partial. Proposed owner: Runtime/SDK.
 Proposed independent reviewer: Runtime ([M01 decision record, section
 7](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages)).

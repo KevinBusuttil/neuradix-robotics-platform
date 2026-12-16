@@ -35,7 +35,8 @@ Step counts measure how work is organised, not percentage complete.
 | M02.04 | WP-A03 · Build independent device conformance vectors | Built: vectors, harness, result format and host checker; no board run | Integrated on `main` at `01ea453` (PR #45) | Evidence pending: independent Contracts/runtime review; physical Uno vectors and measured stack in M04.07 | Embedded, to be named | M02.05 |
 | M02.05 | WP-A04 · Require reserved permissions at live startup | Built: live adapters need a reserved generation from the first grant; Simulation and Replay keep an explicit offline compatibility path | Integrated on `main` at `da84f66` (PR #46) | Evidence pending: independent Embedded review | Safety/runtime, to be named | M02.06 |
 | M02.06 | WP-A08 · Bind a validated graph to runtime authority | Built: declared actuator paths on resolved graphs and a host binding crate that joins them, through a reviewed deployment, to the A04 reserved grant; no scheduler, board or embedded binding; RFC-0019 amendment drafted as Proposed, not adopted | Integrated on `main` at `5d616ce` (PR #47) | Evidence pending: independent Runtime review, then adoption of the RFC-0019 amendment through design review | Contracts/runtime, to be named | M02.07 |
-| M02.07 | WP-A05 · Bound extension resource use as a group | Built: an opt-in cgroup v2 leaf per worker launch with a supervisor-checked lifetime CPU budget for the whole tree, an optional kernel memory limit and whole-leaf cleanup; an unconfigured worker is unchanged; RFC-0018 amendment drafted as Proposed, not adopted | In review on `claude/modest-clarke-leqhcd` (PR #48) | Evidence pending: independent Runtime review, then adoption of the RFC-0018 amendment through design review | Runtime/SDK, to be named | M02.08 |
+| M02.07 | WP-A05 · Bound extension resource use as a group | Built: an opt-in cgroup v2 leaf per worker launch with a supervisor-checked lifetime CPU budget for the whole tree, an optional kernel memory limit and whole-leaf cleanup; an unconfigured worker is unchanged; RFC-0018 amendment drafted as Proposed, not adopted | Integrated on `main` at `40e1a4f` (PR #48) | Evidence pending: independent Runtime review, then adoption of the RFC-0018 amendment through design review | Runtime/SDK, to be named | M02.08 |
+| M02.08 | WP-A06 · Bound all native recording entry points | Built: the six commands that load a recording and `record migrate` read native input through one bounded reader that refuses an oversized regular file from its size, caps container bytes, records and the manifest, and reads pipes; reports over repeated manifest channels take linear work; RFC-0015 amendment drafted as Proposed, not adopted | In review on `claude/modest-clarke-leqhcd` | Evidence pending: independent Runtime/test review, then adoption of the RFC-0015 amendment through design review; the independent reader in M02.09 | Data/recording, to be named | M02.09 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -1181,7 +1182,7 @@ first commit, `59e9f50`; the follow-up re-ran the checks its changes affect.
 | Claim inventory | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md`, then with `--self-test` | Pass | PASS: 33 rows, workspace 23 packages, 18 crates, 4 runnable examples, 1 cross-build harness; 30 of 30 mutations refused, 31 of 31 detector cases. Before the marker was updated the check failed on the counts, as intended | Self |
 | Source mutations | 36 changes in a copy of the tree, each applied, run against the binding and graph suites and documentation examples (two against the architecture test) with warnings allowed, then restored; the copy compared equal to the working tree afterwards | Each fails tests | PASS, 35 of 36; one equivalent. Killed: the identity comparison, each of the three path-match conditions, the resolved-identity check, the hardware and receiver checks, the three duplicate checks, the identity format, `take` matching any target, the unreviewed list, the actuator limit, the name and port grammar, the safe-output check, an unreserved grant, a fixed Live mode, the reviewed slew rate and lower bound, paths including non-actuators, unsorted or sorted without the reference, paths without a resolved identity, the node taken from the source, the alias check, the alias check without its source condition, and the alias check comparing the reference in place of the identifier, an empty node accepted, a role-blind identity, a source checked only in the unreviewed list, a swapped accessor, an example depending on the crate and the simulation crate allowed `safety`. Equivalent: `ActuatorAdapter::new` in place of `new_reserved`, because the only grant forms a reserved permission and the adapter is private; it stays as defence in depth. Six first survived and are killed by tests added in this step: the slew rate, found in the first mutation round, and the lower bound, the reference sort key, the role-blind identity, the source-only match and a swapped accessor, found by the test reviewer below. The scripted run of the example dependency reused a stale test binary, so it was re-run by hand: only the new dependency test fails | Self |
 | Links, whitespace and privacy | A relative-link and anchor check over the ten changed or new Markdown files (heading slugs and `<a name>` anchors); `git diff --check`; a trailing-space, tab and final-newline scan of the new files; a scan of the 2,820 added lines for e-mail addresses, currency amounts, URLs outside the repository, personal names, credential assignments and customer terms | No broken link; no output; none | PASS: 429 links resolved, none broken; `git diff --check` printed nothing; the new files have no trailing space, tab or missing final newline; the privacy scan matched nothing | Self |
-| Automated adversarial review | Three reviewers on the working tree before commit (authority and bypass; graph side and compatibility; test adequacy), each followed by a verifier that tried to refute every finding; reviewers ran probes and mutants in scratch copies | Findings verified before they are applied | PASS: 9 findings, all confirmed, none refuted, all applied before commit. Medium: a second edge from the reviewed source into the reviewed target on another version or spelling of the same contract shared the bound holder and capability (now refused as `AmbiguousPath`); a component with `node: ""` passed validation and its actuator edge was missing from the paths (now `missing-field`); no test refused a review that changed only the source; no test showed that a role change changes the identity. Low: the graph compile-fail example passed for the wrong reason; the notes said the architecture test kept simulation, replay, recording and the runtime away from the crate and from `safety`, which it checked only for normal dependencies of crates (now a reverse-dependency test over every package and dependency kind and a reachability test); the reviewed lower bound, the third sort key and several accessors were untested. No path to a live driver without a reviewed binding and a reserved grant from the reviewed receiver was found | Automated |
+| Automated adversarial review | Two rounds on the working tree before commit. First, three reviewers (code and bound bypass; tests, flakiness and CI; documentation and evidence against the measurement data); then two on the fixes alone (code and tests; documentation). Each reviewer was followed by a verifier that tried to refute every finding | Findings verified before they are applied | PASS: 14 findings in the first round and 5 in the second (3 distinct), all confirmed, none refuted, all applied before commit: the `explain command` panic on out-of-range instants (present on `40e1a4f`) fixed where the report is built, so earlier errors keep exit 1; tests for the corrupt-lineage diagnostic and every boundary of the reportable range; the default record and manifest caps in all six commands; the manifest-cap refusal over an existing destination, with the directory listing; a per-file source guard; the manifest-over budget corrected and re-measured; the mutation count; this table; four comment and wording errors | Self |
 | Branch CI | Actions API, push run 49780737552 and pull-request run 49780760173 on `59e9f50` | All jobs pass | PASS, five of five in each; the new step "Graph-bound actuator binding regressions" ran and passed | CI |
 | Final automated check | Two reviewers on `59e9f50` (code follow-up; docs and evidence), each followed by a verifier that tried to refute every finding; reviewers ran probes and mutants in scratch copies and reproduced the stated counts | Findings verified before they are applied | PASS: no code defect. The earlier fixes held under probes: unversioned, padded and other-version aliases; the receiver check before any write; whitespace-only nodes, which are `unknown-node`; renamed, build and dev dependencies on the crate; transitive reach from the recording crate. Eight low findings, all confirmed and all about wording, applied in the follow-up: the notes named only the simulation example among the example packages that use `safety` (also `minimal-depth-stream` and `python-worker`); the design said `ReviewedDeployment::new` checks the name grammar (`ReviewedActuator::new` and `PermittedDriver::new` do); the migration paragraph left out the empty-node change; a WP-A08 note still called M02.05 built; the mutation row's alias wording named a condition mutant that was not run; the summary row left out the Proposed RFC-0019 amendment; the "safety label" refusal case named no component; the tests bullet overstated how the scenarios are named. For the seventh, a review naming a second component with the role `safety` and no edge into the thruster is now refused as `PathNotDeclared`; with the path match ignoring the source and the two older source cases removed, that case still fails on its own, as does `label_only_claim_confers_nothing`, whose `Safety` has an edge into the thruster | Automated |
 | Follow-up verification | One verifier on the follow-up diff, checking each new claim against the code, `cargo metadata`, the mutation log, the Actions API and the notes' history; it re-ran the source-blind mutant in a scratch copy | Findings verified before they are applied | PASS after fixes: the eight fixes and the new rows held, and the new case's graph is valid and refused as stated. Four low wording problems, applied in a second follow-up: the mutant sentence did not say that `label_only_claim_confers_nothing` also kills that mutant; the WP-A04.4 edit took the Live follow-up out of a list of what remained at PR #24, which made the list wrong about the past (only its status annotation changes now); the test file header still said every scenario is named after the A08 review focus; and "record-and-replay example" named no package (now `auv-depth-sim`, `minimal-depth-stream` and `python-worker`) | Automated |
@@ -1299,12 +1300,122 @@ commit of this step.
 | Source mutations | 22 changes in a copy of the tree, each applied, run against the delegated `tree` scenarios and the library tests including the ignored ones, then restored | Each fails tests | PASS, 22 of 22. Killed: no `cgroup.kill`; the self-guard always false; the reaper without the self-guard; no sample in the receive loop; a 1 s sample interval; no sample at session checks; no inode check on removal; a deferred leaf released while busy; a tree cleanup not wrapped as a failure; a failed spawn keeping its leaf; no attachment; an existing name adopted; no populated wait; sub-cgroups allowed; `0` written to `cgroup.kill`; CPU never enforced; no membership check; no attribution at exit; the guard failing open; no attribution of a closed stdout; rollback without the inode check; no identity check on open. Five first survived and are killed by tests added in this step: the membership check (a second member is now refused) and exit attribution (a worker that exits after its tree exceeded the budget), found in the first round, and three of the four mutants of the review fixes below (closed-stdout attribution, and the identity checks on rollback and open). The closed-stdout mutant depends on timing: it was killed in three of three runs, and the fixed code passes whichever event comes first | Self |
 | Links, whitespace and privacy | A relative-link and anchor check over the 16 changed or new Markdown files (heading slugs and `<a name>` anchors); `git diff --check`; a trailing-space, tab and final-newline scan of the new files; a scan of the added lines for e-mail addresses, currency amounts, URLs outside the repository, personal names, credential assignments and customer terms | No broken link; no output; none | PASS: 487 links resolved, none broken, including both links to this section; `git diff --check` printed nothing; the new files have no trailing space, tab or missing final newline; the scan of 3,712 added lines matched only the word "customer" in this row's own description of the scan | Self |
 | Automated adversarial review | Four reviewers on the working tree before commit (kernel interface; worker and supervision; tests, harness and CI; contract and documentation), each followed by a verifier that tried to refute every finding. Reviewers did not run tests | Findings verified before they are applied | PASS: 10 findings, 8 distinct, all confirmed, none refuted, all applied before commit. Medium: the documents linked to a Delivery-Status section that did not exist yet (this section); two tests demanded `WorkerExited` where the same exit can be read first as `StdoutClosed`, as the existing suites allow (now either is accepted, through one helper). Low: the self-guard failed open, so an unreadable `/proc/self/cgroup` would have let cleanup or the reaper kill a supervisor inside the leaf (now it counts as inside; new scenario with no free descriptor); a closed stdout or broken pipe after a group OOM kill was not attributed to the budget (now it is; new scenario closing stdout at the budget); the rollback after a failed leaf set-up removed the name without checking its inode (now the inode is recorded at creation, checked on open and before removal; new unit test); the scenario count in the WP note was wrong; the documents said every refused launch is charged, which holds only for a replacement under the supervisor; `tree_usage()` after cleanup was called final when the leaf was not removed. Reported twice: the self-guard and the rollback, by the kernel and contract reviewers | Automated |
+| Follow-up: CI on this branch | Actions API: push run 49812533194 and pull-request run 49812547091 on `e62bf61` (PR #48) | All six jobs pass | PASS: six of six in each run | CI |
+| Automated pull-request review | The repository's code-review bot on `e62bf61`, after the pull request was marked ready | Findings considered before merge | Completed with no findings. An automated review, not the independent Runtime review | Automated |
+| `main` CI after PR #48 | Actions API: run 49825152407 on `40e1a4f` (push to `main`) | All six jobs pass | PASS: six of six jobs; the delegated cgroup v2 job printed 24 of 24 evidence lines. Recorded in M02.08 | CI |
 | Independent Runtime review | Not yet requested | n/a | NOT RUN | Runtime |
 
 **Missing evidence:** the independent Runtime review of M02.07 and design review of the RFC-0018
 amendment; a deployment layout under systemd and its supervision with B07; GPU limits; containment
 of processes that leave the leaf; other operating systems, and kernels before 5.14 or other than
 those measured (CPU on 6.18 and 7.0, memory on 7.0 only).
+
+## M02.08 · WP-A06 · Bound all native recording entry points
+
+Recorded 16 December 2026 against `main` at `40e1a4f`, the PR #48 merge. Its `main` CI run
+49825152407 passed all six jobs. No other pull request was open.
+
+**Scope.** High risk: untrusted input, resources and stored data. Inspect
+`crates/cli/src/app/record.rs` and the bounded current-format loader in
+`crates/cli/src/app/migrate.rs`; replace the unbounded native read in the shared path; trace
+`record inspect`, `replay run`, `record export`, `explain command`, `studio timeline` and
+`studio series` and any new callers; preserve legacy migration, MCAP behaviour, output atomicity
+and diagnostics. Checks: exact-limit and one-over cases, malformed lengths, truncation, short reads
+and valid files in all six operations; bounded rejection before a large allocation; unchanged
+digests; an intact existing output on failure; regressions under `crates/cli/tests` and
+`crates/record/tests`; the brief's regression commands; memory against a declared budget for
+success and refusal; source mutations, the workspace and an adversarial review. The independent
+reader is M02.09's; broader interchange and scale stay open, as the M01 record keeps them.
+
+**Delivered** ([WP-A06 bounded native reads](WP-A06-Bounded-Native-Read.md)):
+
+- In `neuradix-record`, `NativeRecording::from_file(file, probe, limits)`: a regular file longer
+  than the byte cap is refused from its metadata before anything past the probe is read; anything
+  else is read under the existing streaming bounds. `NativeReadLimits` gains a manifest cap,
+  16 MiB by default (`with_max_manifest_bytes`), checked after the manifest is known to be present
+  and before it is decoded. A read buffer that cannot grow is now `Io(OutOfMemory)`, not the byte
+  limit. `from_bytes` is unchanged.
+- In `neuradix-cli`, the shared `load` and `record inspect` read native input only through
+  `from_file`, opening the file once and no longer rewinding native input, so it may come from a
+  pipe; MCAP and unrecognized input are rewound as before. `--max-input-bytes` and
+  `--max-records`, lower-only and native-only, on the six commands; `record migrate` reads through
+  `from_file` too. `record inspect` counts records per channel in one pass; `explain command` reads
+  each lineage channel id once and keeps only the nearest record, and its distance no longer
+  overflows; in `neuradix-studio`, `Inspection::timeline` indexes the manifest once and summarizes
+  each id once. Output is unchanged for every recording within the caps. `explain command` no
+  longer panics (exit 101) on an instant its JSON report cannot hold: where the report is built,
+  `--at` outside the signed or unsigned 64-bit range is a usage error (exit 2) and a chosen lineage
+  record outside it an error (exit 1); every earlier error is unchanged. The panic is present on
+  `40e1a4f` and was found by the adversarial review.
+- Tests: `neuradix-record:bounded_native` 6 new (10 in all); new `neuradix-cli:native_bounds`
+  (14) and, on Linux, `neuradix-cli:native_memory` (1); 5 new in `neuradix-cli:explain`; 1 new in
+  `neuradix-studio:inspection`. The CI step *Legacy scalar recording migration regressions and
+  bounded CLI* runs the new targets and `explain`, `studio` and `inspection` with timeouts.
+- Notes: the new WP-A06 native read note with the design, compatibility, declared memory budget,
+  measurements before and after, tests and residuals; a Proposed RFC-0015 amendment (not adopted;
+  reviewer Runtime/test); the CLI specification's compatibility policy; the plan's WP-A06 line; the
+  earlier WP-A02 and WP-A06 notes and RFC-0021 and RFC-0022, which said native reads were unbounded;
+  the WP-A01 tool prerequisites (platform-only cases; no new ignored test or tool). M02.07 is now
+  integrated on `main` at `40e1a4f` (PR #48): its follow-up CI, automated review and `main` CI are
+  recorded above, the plan, A05 notes, RFC-0018 and tool prerequisites say so, and the capability
+  register and README mark it integrated. M02.08 is not added to the capability register or the
+  README's current limits before integration. The merged-state inventory's counts are unchanged:
+  no package was added.
+
+**Rule 2.** The proposed reviewer, the Runtime/test role, owns A07, whose step M02.10 has not
+started, so no pending change of the reviewer's is altered. A07's replay consumes the readers
+changed here.
+
+**Migration.**
+
+| Change | Who is affected | Migration |
+|---|---|---|
+| The six commands refuse native recordings over 256 MiB, 1,048,576 records or a 16 MiB manifest (exit 1) | Users of larger native recordings, which were read whole | Split the recording, or read it through the library with larger limits |
+| `record migrate` refuses a manifest over 16 MiB | As above | As above |
+| A buffer that cannot grow is `Io(OutOfMemory)`, not `ReadLimit`, in the library and every command including `record migrate` | Code or scripts that matched the limit under memory exhaustion | Match the I/O error |
+| `NativeReadLimits` applies a manifest cap in `from_reader` | Library callers with manifests over 16 MiB | `with_max_manifest_bytes` |
+| Where `explain command` panicked (exit 101) on an instant outside the signed or unsigned 64-bit range, `--at` is exit 2 and a chosen lineage record exit 1 | None: only the panic changes | None |
+| New flags, `from_file`, the manifest-cap API and pipe input | None | Additive |
+
+No stored data or no_std crate changes. The compatibility policy is in the
+[CLI specification](../Neuradix_CLI_Command_Specification_v0.2.md).
+
+**Checks traced:** WP-A06 acceptance "Peak memory is measured against a declared budget" for
+native reads in the CLI, and the M01 acceptance "All six native entry points are bounded" and
+"Memory stays within budget for success and refusal". "An independent reader agrees" and "No
+message is lost silently" are M02.09's. WP-A06 and ACC-08 stay partial.
+
+**Verification.** Checks ran on the working tree based on `40e1a4f`, on Linux 6.18.44 with 4 CPUs
+and 15 GiB, Rust 1.94.1 and `RUSTFLAGS="-D warnings"` as in CI.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #48 | Actions API, run 49825152407 on `40e1a4f` | All jobs pass | PASS, six of six (also recorded under M02.07) | CI |
+| Baseline on `40e1a4f` | The brief's regression commands before any change | Pass | PASS: `bounded_native` 4; `record` 9, `explain` 4, `studio` 3, `migrate` 6 | Self |
+| Brief's regression commands | `cargo test --locked -p neuradix-record --test bounded_native`; `cargo test --locked -p neuradix-cli --test record --test explain --test studio --test migrate` | Pass | PASS: `bounded_native` 10; `record` 9, `explain` 9, `studio` 3, `migrate` 6 | Self |
+| New targets | `cargo test --locked -p neuradix-cli --test native_bounds --test native_memory`; `cargo test --locked -p neuradix-studio --test inspection` | Pass | PASS: 14, 1 and 13 | Self |
+| Six operations | `native_bounds`: valid files at the defaults and exactly at their size and record count; one byte, one record and `1 1` under; `u32::MAX` manifest and payload lengths; every truncation for `replay run` and 12 for all six against the library; files of 0, 1 and 6 to 11 bytes, a directory and a missing path; out-of-range flags; short reads through `/dev/stdin` in 1 to 7-byte writes; at the default caps, exactly 1,048,576 records and a manifest of exactly 16 MiB accepted by five commands and stopped by the MCAP writer's limits in export, one record or manifest byte more refused by all six | Each refuses with the library's message or succeeds with the same data | PASS | Self |
+| Bounded rejection before a large allocation | `bounded_native`: a sparse file one byte over the default cap is refused with the offset still at the probe and no allocation of 64 KiB or more; `native_memory`: the six commands and `record migrate` refuse it under 64 MiB peak (measured 7.9 MiB, debug); release measurements in the note | Refused before reading | PASS: release peak 3.7 to 4.0 MiB, against 259.4 to 259.6 MiB before | Self |
+| Unchanged digests | The pinned c8aa467 fixture's `source_digest` from `inspect` and `replay run` at the defaults and exact limits; library digest parity for every prefix and the CLI fixture | Equal | PASS. Export refuses the fixture's negative timestamps, as on `40e1a4f` | Self |
+| Intact existing output | Export over an existing destination for each refusal class (input bytes, records, manifest bytes), `u32::MAX` lengths and the MCAP writer's message and manifest limits; truncations, short files and the sparse file with a new destination | Existing destination byte-identical, directory unchanged, no temporary file; no new destination created | PASS | Self |
+| MCAP behaviour | `native_bounds`: MCAP results identical with and without the native flags, MCAP from a pipe still `Illegal seek`; `record` MCAP tests | Unchanged | PASS | Self |
+| Memory budget | Release builds of this tree and of `40e1a4f` under GNU `time` on five recordings within the caps, through a file and a pipe, and six refusals (table in the note) | Within the declared budget | PASS: every case within; largest read-bound peak 579.0 MiB (640 MiB budget); `studio series` 1,621.1 MiB (2 GiB budget), unchanged from 1,621.0. A manifest over its cap padded to 268,094,082 bytes: 259.4 to 259.6 MiB in all seven commands, so it shares the 640 MiB budget (the first draft's 32 MiB budget for it was wrong; found by the adversarial review). Before: `explain command` on a 16 MiB manifest killed by the kernel at 13,630.8 MiB | Self |
+| Output preservation | The old `explain command` and `Inspection::timeline` code run against the final tests | Only the overflow and range tests fail | PASS: old explain fails only `extreme_instants_do_not_overflow_the_distance` and `instants_the_report_cannot_hold_are_refused_without_a_panic` (where it panicked) and passes `an_unreportable_at_keeps_every_earlier_error`; the old timeline passes the `studio` and `inspection` tests | Self |
+| Source mutations | 30 changes applied one at a time and run against the relevant targets, then restored; the tree compared equal to its saved diff after each batch | Each fails tests | PASS, 30 of 30. Killed: no size check; the size check off by one; out-of-memory reported as a limit; no manifest cap; the cap before the truncation check; the cap off by one; the probe dropped; the CLI reading unbounded; the CLI always seeking; never rewinding non-native input; ignored flags; an uncapped byte flag; `record migrate` without the size check; inspect scanning per channel; inspect counting every record; the old explain algorithm; ties to the last record; a later channel first; the old timeline; names from the last listing; the subtracted distance; a corrupt lineage record skipped; the loader's native read moved to another file; `--at` unchecked; the chosen instant unchecked; the reportable range one looser and one stricter at each end; a partial export file leaked when the MCAP writer cannot start. Two first failed to compile and were rewritten; two first survived (inspect counting every record, a later channel first), and the adversarial reviews showed four more would (a corrupt record skipped, the read moved, a looser chosen-instant check, the leaked partial file); all six are killed by tests added in this step | Self |
+| Format and lints | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS: both clean | Self |
+| Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`, as root; counted with `-- --list` | Pass | PASS: exit 0 in 21.4 s; 643 listed (616 before and 27 new), 636 passed, 7 ignored, 0 failed, in 104 test binaries and documentation-test suites, every result line reporting 0 failed (one interleaved with a child's output); the new targets' tests appear in the log. The log's 698 passes include child re-runs | Self |
+| `neuradix-python` | Its test binaries as `nobody` from a copy of the tree that compared equal (later fixes touched only `neuradix-cli` and documents), because the launcher refuses root; the Python SDK suite as `nobody`; doctests | Pass, apart from the test below | PASS: library 18 (3 ignored), `worker` 4, `bounded` 23, `heartbeat` 17, `resources` 16 of 17, `tree` 3 (17 ignored), `tree_memory` 0 (4 ignored), `platform` 0; SDK suite 6; doctests 4. `privileged_launcher_rejected` failed because `sudo` needs a password for `nobody`, as in M02.07; CI runs it with passwordless `sudo`. This step changes nothing in the crate | Self |
+| Ignored tests | `cargo test --locked --workspace -- --ignored --list` | 31, unchanged | PASS: 31; this step adds none | Self |
+| Documentation | `cargo doc --locked --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` | Clean | PASS | Self |
+| Claim inventory | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md`, then with `--self-test` | Pass, counts unchanged | PASS: 33 rows, workspace 23 packages, 18 crates, 4 runnable examples, 1 cross-build harness; 30 of 30 mutations refused, 31 of 31 detector cases | Self |
+| Links, whitespace and privacy | A relative-link and anchor check over the 18 changed or new Markdown files; `git diff --check`; a trailing-space, tab and final-newline scan of the new files; a scan of the added lines for e-mail addresses, currency amounts, URLs outside the repository, personal names, credential assignments and customer terms | No broken link, no whitespace error, nothing private | PASS: 447 links, 0 broken; no whitespace error; no finding | Self |
+| Automated adversarial review | Three reviewers on the working tree before commit (code and bound bypass; tests, flakiness and CI; documentation and evidence against the measurement data), each followed by a verifier that tried to refute every finding | Findings verified before they are applied | PASS: 14 findings, all confirmed, none refuted (one confirmed in part), all applied before commit: the `explain command` panic on out-of-range instants (present on `40e1a4f`) fixed; a test for the corrupt-lineage diagnostic; the default record and manifest caps in all six commands; the manifest-cap refusal over an existing destination; a per-file source guard; the manifest-over budget corrected and re-measured; the mutation count; this table; four comment and wording errors | Self |
+| Independent Runtime/test review | Not yet requested | n/a | NOT RUN | Runtime/test |
+
+**Missing evidence:** the independent Runtime/test review of M02.08 and design review of the
+RFC-0015 amendment; M02.09's independent reader and its check that no message is lost silently;
+a points cap or streamed report for `studio series`; scale and interchange qualification under
+ACC-08; other operating systems (the memory measurements and the Linux-only tests ran on Linux).
 
 ## Next step
 
@@ -1319,13 +1430,14 @@ the rig's physical safe response, and timing and resource evidence. M02.06 is in
 and its RFC-0019 amendment is Proposed; WP-A08 stays partial until the independent Runtime review,
 adoption of the amendment through design review, the reviewed-deployment format in the WP-B02 lock
 manifest, scheduler enforcement in WP-B07, a binding for the embedded adapter, and board driver
-qualification in WP-B04 and WP-B05. M02.07 is built and in review, and its RFC-0018 amendment is
+qualification in WP-B04 and WP-B05. M02.07 is integrated, and its RFC-0018 amendment is
 Proposed; WP-A05 stays partial until the independent Runtime review, adoption of the amendment
 through design review, GPU limits, containment of processes that leave the leaf, other operating
-systems and deployment supervision with WP-B07. The next step is
-**M02.08 · WP-A06 · Bound all native recording entry points**: inspect
-`crates/cli/src/app/record.rs` and the bounded current-format loader in
-`crates/cli/src/app/migrate.rs`; replace the unbounded native read in the shared path; trace
-`record inspect`, `replay run`, `record export`, `explain command`, `studio timeline` and
-`studio series` and any new callers; and preserve legacy migration, MCAP behaviour, output
-atomicity and diagnostics.
+systems and deployment supervision with WP-B07. M02.08 is built and in review, and its RFC-0015
+amendment is Proposed; once it is integrated, record its `main` CI and mark it in the capability
+register and the README's current limits. The next step is
+**M02.09 · WP-A06 · Qualify independent MCAP exchange**: extend the existing independent fixture
+and memory checks for representative raw and compressed chunks, multiple channels, encodings,
+schema and source/log times; round-trip a supported export through a genuinely independent
+reader; preserve unsupported data opaquely where promised or reject it explicitly; and document
+limits separately for streaming, archive and UI queries.

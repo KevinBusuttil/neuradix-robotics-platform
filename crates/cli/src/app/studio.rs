@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use neuradix_record::NativeReadLimits;
 use neuradix_safety::{CommandLineage, LINEAGE_CHANNEL};
 use neuradix_studio::{Inspection, ScalarDecoder, ScalarSample, StudioError};
 use serde_json::{Value, json};
@@ -13,9 +14,9 @@ use crate::exit::ExitCode;
 /// `neuradix studio timeline <file>` — per-domain spans and channel statistics.
 ///
 /// Works on any recording (native `.nrec` or MCAP); the timeline is the read
-/// model a visualization layer consumes.
-pub fn timeline(file: &Path) -> Result<Outcome, AppError> {
-    let loaded = load(file)?;
+/// model a visualization layer consumes. Native input is bounded by `limits`.
+pub fn timeline(file: &Path, limits: NativeReadLimits) -> Result<Outcome, AppError> {
+    let loaded = load(file, limits)?;
     let studio = Inspection::new(loaded.recording());
     let tl = studio.timeline();
 
@@ -66,9 +67,14 @@ pub fn timeline(file: &Path) -> Result<Outcome, AppError> {
 /// Extracts a plottable scalar series from the **command-lineage** channel: the
 /// one channel with a known, decodable encoding. `field` is one of `requested`,
 /// `applied` or `sensor`. Without `--channel`, the lineage channel is located by
-/// name.
-pub fn series(file: &Path, field: &str, channel: Option<u16>) -> Result<Outcome, AppError> {
-    let loaded = load(file)?;
+/// name. Native input is bounded by `limits`.
+pub fn series(
+    file: &Path,
+    field: &str,
+    channel: Option<u16>,
+    limits: NativeReadLimits,
+) -> Result<Outcome, AppError> {
+    let loaded = load(file, limits)?;
     let recording = loaded.recording();
     let studio = Inspection::new(recording);
 

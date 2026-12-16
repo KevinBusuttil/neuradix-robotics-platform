@@ -119,6 +119,11 @@ jobs:
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test record
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test migrate
           timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-record --test bounded_native
+          # M02.08: every command that loads a native recording is bounded.
+          timeout --signal=TERM --kill-after=5s 300s cargo test --locked -p neuradix-cli --test native_bounds
+          timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test native_memory
+          timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-cli --test explain --test studio
+          timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-studio --test inspection
 
       # The pinned fixture producer (lz4 4.4.4) cannot be imported on Python 3.14, which
       # removed the stdlib `_compression` module, so pin the interpreter for the fixture

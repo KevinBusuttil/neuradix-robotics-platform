@@ -8,8 +8,9 @@
 //! ## Resource bounds
 //!
 //! - Recording: at most `--max-input-bytes` container bytes (default and
-//!   ceiling 256 MiB) and `--max-records` records (default and ceiling 1 Mi),
-//!   enforced while reading ([`NativeRecording::from_reader`]).
+//!   ceiling 256 MiB), `--max-records` records (default and ceiling 1 Mi) and
+//!   a 16 MiB manifest, enforced while reading ([`NativeRecording::from_file`]).
+//!   A regular file longer than the byte cap is refused from its size first.
 //! - Provenance: at most [`MAX_PROVENANCE_BYTES`] (1 MiB), enforced while
 //!   reading; each embedded contract at most 64 KiB (library check).
 //!
@@ -202,8 +203,7 @@ fn read_recording(file: &Path, limits: NativeReadLimits) -> Result<NativeRecordi
             "`record migrate` reads native (.nrec) recordings only".into(),
         ));
     }
-    let prefixed = std::io::Cursor::new(magic).chain(input);
-    NativeRecording::from_reader(prefixed, limits).map_err(|e| invalid(e.to_string()))
+    NativeRecording::from_file(input, &magic, limits).map_err(|e| invalid(e.to_string()))
 }
 
 fn read_provenance(path: &Path) -> Result<LegacyProvenance, AppError> {
