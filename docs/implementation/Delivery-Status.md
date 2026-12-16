@@ -33,7 +33,8 @@ Step counts measure how work is organised, not percentage complete.
 | M02.02c | WP-A01 · Recording-tool checks under optimisation | Built | Integrated on `main` at `61ebc3a` (PR #43) | Evidence pending: independent Platform-lead review | Platform lead, to be named | M02.03 |
 | M02.03 | WP-A02 · Finish the wire decision | Built; RFC-0024 drafted as Proposed, not adopted | Integrated on `main` at `8ad6f45` (PR #44) | Evidence pending: independent Embedded review, then adoption of RFC-0024 by the platform lead through design review | Contracts/runtime, to be named | M02.04 |
 | M02.04 | WP-A03 · Build independent device conformance vectors | Built: vectors, harness, result format and host checker; no board run | Integrated on `main` at `01ea453` (PR #45) | Evidence pending: independent Contracts/runtime review; physical Uno vectors and measured stack in M04.07 | Embedded, to be named | M02.05 |
-| M02.05 | WP-A04 · Require reserved permissions at live startup | Built: live adapters need a reserved generation from the first grant; Simulation and Replay keep an explicit offline compatibility path | In review on `claude/modest-clarke-leqhcd` | Evidence pending: independent Embedded review | Safety/runtime, to be named | M02.06 |
+| M02.05 | WP-A04 · Require reserved permissions at live startup | Built: live adapters need a reserved generation from the first grant; Simulation and Replay keep an explicit offline compatibility path | Integrated on `main` at `da84f66` (PR #46) | Evidence pending: independent Embedded review | Safety/runtime, to be named | M02.06 |
+| M02.06 | WP-A08 · Bind a validated graph to runtime authority | Built: declared actuator paths on resolved graphs and a host binding crate that joins them, through a reviewed deployment, to the A04 reserved grant; no scheduler, board or embedded binding | In review on `claude/modest-clarke-leqhcd` | Evidence pending: independent Runtime review | Contracts/runtime, to be named | M02.07 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -1096,13 +1097,91 @@ sweeps and the source mutations; they are summarised here.
 | Follow-up: links, whitespace and privacy | As above, over the 11 changed Markdown files and the whole diff from `01ea453` | No broken link; no output; none | PASS: 0 broken among 415 relative links and anchors; `git diff --check 01ea453` clean; no match in 2,862 added lines | Self |
 | Automated check of the follow-up | Two agents on the follow-up before its commit, one for code and tests and one for evidence and documents, each asked to show a resolution incomplete or a new claim false; both re-ran mutations in scratch copies | Every finding resolved | PASS after correction: 12 of 13 findings resolved and 1 partly (the rule 2 declaration understated this step's edits in the shared files). 8 new findings, 6 distinct after merging two that both agents reported. Two minor: a refusal that advanced the clock of an installed gate still passed every suite, because H17 and E26 refused before their next tick; and the review row above miscounted its own findings. Four nits: the rule 2 wording; "four notes" for four statements in three notes; the description of the inhibit mutation and "recounts all six"; a broken comment wrap. All are applied before this commit: H17 and E26 now refuse at a time later than their idle tick, which the narrower mutations above confirm | Automated |
 | Host reservation suite under load | The suite's test binary run 12 at a time on 4 cores, on `01ea453` and on the follow-up tree before and after a harness fix; separately, run one at a time | No failure | FAIL before the fix, PASS after. One at a time, 0 of 200 runs failed. Under load, 10 of 300 runs failed on `01ea453` and 9 of 300 on the follow-up tree, each because a child's store open was refused as `Locked` (H6, H10, H20). A child forked by one test kept another test's directory lock until it exec'd. The harness now holds a process-wide gate for each test with a scenario directory and takes it around every other spawn; with it, 0 of 600 loaded runs failed. The code agent first saw this in about 1 of 23 runs. The race predates this step: H6 and H10 come from WP-A04.4, and CI has not shown it | Self |
-| Follow-up: CI on this branch | Not yet run when recorded | All five jobs pass | NOT RUN | CI |
+| Follow-up: CI on this branch | Actions API: push run 49744801157 and pull-request run 49744807916 on `0e1ffbb` (PR #46) | All five jobs pass | PASS: five of five in each run. Recorded in M02.06 | CI |
+| Automated pull-request review | The repository's code-review bot on `0e1ffbb`, after the pull request was marked ready | Findings considered before merge | Completed with no findings. An automated review, not the independent Embedded review. Recorded in M02.06 | Automated |
+| `main` CI after PR #46 | Actions API: run 49768808183 on `da84f66` (push to `main`) | All five jobs pass | PASS: five of five jobs. Recorded in M02.06 | CI |
 | Independent Embedded review | Not yet requested | n/a | NOT RUN | Embedded |
 
 **Missing evidence:** the independent Embedded review of M02.05; a store qualified against contract
 C1 to C8 on a board, and restart and power-loss tests on hardware (WP-B04 and WP-B05); attestation
 of the live descriptor, which this step treats as trusted.
 
+
+## M02.06 · WP-A08 · Bind a validated graph to runtime authority
+
+Recorded 16 December 2026 against `main` at `da84f66`, the PR #46 merge. Its `main` CI run
+49768808183 passed all five jobs. No other pull request was open.
+
+**Scope.** High risk: authority and devices. Use graph resolution and configuration identities to
+build a narrow trusted binding path; bind target, port, direction, mode, hardware identity and
+permitted driver to the reviewed deployment; reuse the A04 grants; give no access to a graph role or
+a component called Safety; keep physical dispatch unreachable from simulated or replayed inputs.
+Checks: the brief's scenarios and regression commands, the new CI step, source mutations, the
+workspace and an adversarial review. Scheduler enforcement stays with WP-B07 and physical
+confirmation with WP-B04 and WP-B05.
+
+**Delivered** ([WP-A08 graph-bound authority](WP-A08-Graph-Bound-Authority.md)):
+
+- `GraphReport::actuator_paths()` in `neuradix-graph`: the declared command edges into components
+  with the role `actuator`, only for a report with a resolved identity, as `DeclaredActuatorPath`
+  values that only validation can build. No identity preimage or CLI envelope changes. One
+  validation fix: a component with an empty `node` name, which the unknown-node check skipped, is
+  now `missing-field`.
+- The new host crate `neuradix-actuator-binding`. A `ReviewedDeployment` pins a resolved identity
+  and approves actuator edges, each with mode, driver endpoint, hardware identity, reservation
+  receiver and output limits. `bind` refuses an unresolved report, a changed identity, an
+  undeclared edge and an edge aliased by another version or spelling of the same contract; `take`
+  hands out each reviewed binding once; `BoundActuator::new` admits only the reviewed driver and
+  builds a strict reserved adapter; its only grant takes a lease and a token from the reviewed
+  receiver and forms the A04 reserved permission for exactly the bound binding.
+- Tests: three graph scenarios and nine binding scenarios named after the A08 review focus, each run
+  in a child process, plus documentation examples (one runnable, six compile-fail). The
+  architecture test gives the crate a rule, refuses any other package that depends on it by any
+  dependency kind, and checks that the simulation, recording, runtime and studio crates cannot reach
+  it or `safety`; a new CI step runs the binding tests and the architecture test.
+- Notes: the new WP-A08 note with the design, refusal table, compatibility and residuals; a
+  Proposed RFC-0019 amendment (not adopted; reviewer Runtime); the plan's WP-A08 progress line; the
+  host and embedded WP-A08 notes. M02.05 is now integrated on `main` at `da84f66` (PR #46), and its
+  follow-up CI, automated review and `main` CI runs are recorded above. The capability register
+  marks M02.05 integrated; M02.06 is not added before integration. The merged-state inventory's
+  counts marker now states 23 packages and 18 crates, with a note; its rows are unchanged.
+
+**Rule 2.** The proposed reviewer, the Runtime role, has no M02 change of its own, so no pending
+change of the reviewer's is altered.
+
+**Migration.** None required: the binding path is opt-in, and `neuradix-safety`,
+`neuradix-command-core` and the embedded adapter are unchanged. Trusted setup that wants the graph
+check builds a `ReviewedDeployment` from its reviewed record and uses `BoundActuator` in place of a
+directly constructed adapter. The reviewed record's stored format is not fixed (WP-B02).
+
+**Checks traced:** WP-A08 acceptance "A component labelled Safety cannot acquire actuator access
+from its label alone" on the host binding path, and "Changing a resolved schema changes deployment
+identity" and "A legal delayed control loop validates; an unqualified instantaneous cycle fails"
+as they apply to binding. WP-A08 stays partial.
+
+**Verification.** Checks ran on the working tree based on `da84f66`, on Linux with Rust 1.94.1,
+`RUSTFLAGS="-D warnings"` as in CI, and Python 3.13.18.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #46 | Actions API, run 49768808183 on `da84f66` | All jobs pass | PASS, five of five (also recorded under M02.05) | CI |
+| Brief's regression commands | `cargo test --locked -p neuradix-graph --test resolved_identity --test delayed_feedback`; `cargo test --locked -p neuradix-cli --test graph` | Pass | PASS: 7 and 7; 6. The `v2` and `v3` identity pins are unchanged | Self |
+| New tests and CI step | `cargo test --locked -p neuradix-graph --test actuator_paths`; the CI step `cargo test --locked -p neuradix-actuator-binding` and `cargo test --locked -p neuradix-testkit --test architecture`, each under the step's 60-second `timeout` | Pass | PASS: 4 (three scenarios and their child entry); 10 (nine scenarios and their child entry) and 5 documentation examples; 10, two of them new | Self |
+| Compile-fail examples | Each of the six snippets compiled separately in a scratch crate against the tree, and the five that depend on visibility or a missing trait also against a copy with that restriction lifted | Each fails for its stated reason, and only for it | PASS: `DeploymentBinding` is not `Clone` (E0277) and cannot be built by struct update (E0451); `BoundActuator`'s adapter is private (E0616) and it has no two-argument grant (E0061); a `DeclaredActuatorPath` field cannot be assigned (E0616) and its constructor is private (E0624). With `Clone` derived, the fields made public or the constructor made public, each of those five compiles. Stable rustdoc does not check error codes in `compile_fail`, so the snippets carry none | Self |
+| Format and lints | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS: both clean | Self |
+| Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`; counted with `-- --list` | Pass | PASS: 609 distinct tests passed (616 listed, 7 ignored), 0 failed, in 102 test binaries and doc-test suites, every result line reporting 0 failed; the log's 670 passes include child-process re-runs. The 23 more than on `da84f66` (593 listed there, counted again on that tree) are the 4 graph path tests, 2 graph compile-fail examples, the 10 binding tests and 5 binding documentation examples, and 2 architecture tests; one graph documentation example moved by three lines. The seven ignored tests are unchanged | Self |
+| Documentation build | `cargo doc --locked --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` | No warning | PASS | Self |
+| `neuradix-python` | Its test binaries run as an unprivileged user, because the sandbox refuses the resource set-up as root | Pass | 73 passed; 1 failed, `privileged_launcher_rejected`, which needs passwordless `sudo` that this sandbox lacks and CI provides. The crate is unchanged. CI runs it | Self |
+| Claim inventory | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md`, then with `--self-test` | Pass | PASS: 33 rows, workspace 23 packages, 18 crates, 4 runnable examples, 1 cross-build harness; 30 of 30 mutations refused, 31 of 31 detector cases. Before the marker was updated the check failed on the counts, as intended | Self |
+| Source mutations | 36 changes in a copy of the tree, each applied, run against the binding and graph suites and documentation examples (two against the architecture test) with warnings allowed, then restored; the copy compared equal to the working tree afterwards | Each fails tests | PASS, 35 of 36; one equivalent. Killed: the identity comparison, each of the three path-match conditions, the resolved-identity check, the hardware and receiver checks, the three duplicate checks, the identity format, `take` matching any target, the unreviewed list, the actuator limit, the name and port grammar, the safe-output check, an unreserved grant, a fixed Live mode, the reviewed slew rate and lower bound, paths including non-actuators, unsorted or sorted without the reference, paths without a resolved identity, the node taken from the source, the alias check and each of its conditions, an empty node accepted, a role-blind identity, a source checked only in the unreviewed list, a swapped accessor, an example depending on the crate and the simulation crate allowed `safety`. Equivalent: `ActuatorAdapter::new` in place of `new_reserved`, because the only grant forms a reserved permission and the adapter is private; it stays as defence in depth. Six first survived and are killed by tests added in this step: the slew rate, found in the first mutation round, and the lower bound, the reference sort key, the role-blind identity, the source-only match and a swapped accessor, found by the test reviewer below. The scripted run of the example dependency reused a stale test binary, so it was re-run by hand: only the new dependency test fails | Self |
+| Links, whitespace and privacy | A relative-link and anchor check over the ten changed or new Markdown files (heading slugs and `<a name>` anchors); `git diff --check`; a trailing-space, tab and final-newline scan of the new files; a scan of the 2,820 added lines for e-mail addresses, currency amounts, URLs outside the repository, personal names, credential assignments and customer terms | No broken link; no output; none | PASS: 429 links resolved, none broken; `git diff --check` printed nothing; the new files have no trailing space, tab or missing final newline; the privacy scan matched nothing | Self |
+| Automated adversarial review | Three reviewers on the working tree before commit (authority and bypass; graph side and compatibility; test adequacy), each followed by a verifier that tried to refute every finding; reviewers ran probes and mutants in scratch copies | Findings verified before they are applied | PASS: 9 findings, all confirmed, none refuted, all applied before commit. Medium: a second edge from the reviewed source into the reviewed target on another version or spelling of the same contract shared the bound holder and capability (now refused as `AmbiguousPath`); a component with `node: ""` passed validation and its actuator edge was missing from the paths (now `missing-field`); no test refused a review that changed only the source; no test showed that a role change changes the identity. Low: the graph compile-fail example passed for the wrong reason; the notes said the architecture test kept simulation, replay, recording and the runtime away from the crate and from `safety`, which it checked only for normal dependencies of crates (now a reverse-dependency test over every package and dependency kind and a reachability test); the reviewed lower bound, the third sort key and several accessors were untested. No path to a live driver without a reviewed binding and a reserved grant from the reviewed receiver was found | Automated |
+| Independent Runtime review | Not yet requested | n/a | NOT RUN | Runtime |
+
+**Missing evidence:** the independent Runtime review of M02.06 and design review of the RFC-0019
+amendment; the reviewed-deployment format and its authentication (WP-B02); graph execution and
+delay enforcement (WP-B07); a binding for the embedded adapter; driver and hardware identity on a
+qualified board (WP-B04 and WP-B05).
 
 ## Next step
 
@@ -1111,11 +1190,15 @@ M02.01 and M02.02 is complete; then reconcile the notes that still call the opti
 open or partial (listed under M02.02). M02.03 is integrated, and RFC-0024 is Proposed. WP-A02 stays
 open until the independent Embedded review and adoption through design review; M02.11 and the M02
 decision record its status. M02.04 is integrated; WP-A03 stays open until physical Uno vectors,
-measured stack and timing, and an independent review. M02.05 is built and in review; WP-A04 stays
-partial until the independent Embedded review, a qualified board generation store and board
-integration, the rig's physical safe response, and timing and resource evidence. The next step is
-**M02.06 · WP-A08 · Bind a validated graph to runtime authority**: use graph resolution and
-configuration identities to build a narrow trusted binding path that binds target, port, direction,
-mode, hardware identity and permitted driver to the reviewed deployment and reuses the A04 grants,
-so that no graph role or component name confers access and physical dispatch stays unreachable from
-simulated or replayed inputs.
+measured stack and timing, and an independent review. M02.05 is integrated; WP-A04 stays partial
+until the independent Embedded review, a qualified board generation store and board integration,
+the rig's physical safe response, and timing and resource evidence. M02.06 is built and in review,
+and its RFC-0019 amendment is Proposed; WP-A08 stays partial until the independent Runtime review,
+adoption of the amendment through design review, the reviewed-deployment format in the WP-B02 lock
+manifest, scheduler enforcement in WP-B07, a binding for the embedded adapter, and board driver
+qualification in WP-B04 and WP-B05. The next step is **M02.07 · WP-A05 · Bound extension resource
+use as a group**: inspect `crates/python` and `python/neuradix_worker.py`; keep the existing launch,
+heartbeat, timeout, process cleanup and restart accounting; choose a measurable Linux process-tree
+budget for a worker and its children, with a clear unavailable mode; document aggregated CPU and
+memory measurements and the supported host assumptions; and keep supervision off the local control
+path.

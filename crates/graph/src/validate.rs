@@ -11,7 +11,7 @@ use crate::model::{
     SUPPORTED_API_VERSION, from_file, from_yaml_str,
 };
 use crate::registry::{ContractRegistry, Resolution};
-use crate::{ComponentConfiguration, ConnectionDelay};
+use crate::{ComponentConfiguration, ConnectionDelay, DeclaredActuatorPath};
 
 /// The severity of a validation issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,8 @@ pub struct GraphReport {
     /// Contract references resolved against a registry, sorted by reference.
     /// Empty when validation ran without a registry.
     resolved: Vec<ResolvedContract>,
+    /// Declared command edges into actuators; empty without a resolved identity.
+    actuator_paths: Vec<DeclaredActuatorPath>,
 }
 
 impl GraphReport {
@@ -91,6 +93,14 @@ impl GraphReport {
     /// Immutable computed bindings; no caller-supplied digest insertion.
     pub fn resolved(&self) -> &[ResolvedContract] {
         &self.resolved
+    }
+    /// Every declared command edge into a component with the manifest role
+    /// `actuator`, sorted by target, source and contract reference. Present only
+    /// when the report has a [resolved identity](Self::resolved_identity), and
+    /// empty otherwise. Declarations for trusted setup to compare with a reviewed
+    /// deployment: a path grants no actuator access.
+    pub fn actuator_paths(&self) -> &[DeclaredActuatorPath] {
+        &self.actuator_paths
     }
 
     /// Whether the deployment is valid (no error-severity issues).
@@ -169,6 +179,7 @@ fn validate_inner(raw: &RawDeployment, registry: Option<&ContractRegistry>) -> G
             resolved_identity: None,
             issues,
             resolved: Vec::new(),
+            actuator_paths: Vec::new(),
         };
     }
     let deployment = build(raw, &mut issues);
@@ -191,12 +202,70 @@ fn validate_inner(raw: &RawDeployment, registry: Option<&ContractRegistry>) -> G
     let identity = valid.then(|| declared_identity(&deployment));
     let resolved_identity =
         (valid && registry.is_some()).then(|| resolved_identity(&deployment, &resolved));
+    let actuator_paths = resolved_identity
+        .as_deref()
+        .map(|id| actuator_paths(&deployment, &resolved, id))
+        .unwrap_or_default();
     GraphReport {
         identity,
         resolved_identity,
         issues,
         resolved,
+        actuator_paths,
     }
+}
+
+/// The declared command edges into actuators of a valid, fully resolved
+/// deployment: every connection whose consumer has the manifest role `actuator`.
+/// In such a deployment every connection's consumer, its node and its contract
+/// reference resolve, so no edge is dropped; the debug assertion checks that.
+fn actuator_paths(
+    d: &Deployment,
+    resolved: &[ResolvedContract],
+    identity: &str,
+) -> Vec<DeclaredActuatorPath> {
+    let components: HashMap<&str, &Component> =
+        d.components.iter().map(|c| (c.name.as_str(), c)).collect();
+    let nodes: HashMap<&str, &Node> = d.nodes.iter().map(|n| (n.name.as_str(), n)).collect();
+    let mut paths: Vec<DeclaredActuatorPath> = d
+        .connections
+        .iter()
+        .filter_map(|conn| {
+            let target = components.get(conn.to.as_str())?;
+            if target.role != Role::Actuator {
+                return None;
+            }
+            // A valid resolved report has every endpoint, node and reference.
+            let node = nodes.get(target.node.as_str())?;
+            let port = resolved.iter().find(|r| r.reference == conn.contract)?;
+            Some(DeclaredActuatorPath::new(
+                identity,
+                &conn.from,
+                &conn.to,
+                (&node.name, &node.target),
+                port.clone(),
+                conn.delay,
+            ))
+        })
+        .collect();
+    debug_assert_eq!(
+        paths.len(),
+        d.connections
+            .iter()
+            .filter(|conn| components
+                .get(conn.to.as_str())
+                .is_some_and(|c| c.role == Role::Actuator))
+            .count(),
+        "an actuator edge of a valid resolved deployment was dropped"
+    );
+    paths.sort_by(|a, b| {
+        (a.target(), a.source(), a.port().reference.as_str()).cmp(&(
+            b.target(),
+            b.source(),
+            b.port().reference.as_str(),
+        ))
+    });
+    paths
 }
 
 /// Resolve every distinct contract reference wired by a connection against the
@@ -365,15 +434,20 @@ fn build(raw: &RawDeployment, issues: &mut Vec<GraphIssue>) -> Deployment {
         let Some(cname) = require(&c.name, &format!("{base}.name"), issues) else {
             continue;
         };
-        let node = c.node.clone().unwrap_or_else(|| {
-            error(
-                issues,
-                "missing-field",
-                &format!("{base}.node"),
-                "is required".to_owned(),
-            );
-            String::new()
-        });
+        // An empty node names no declared node, so it is missing, as an absent
+        // one is (M02.06: it once passed and placed the component nowhere).
+        let node = match &c.node {
+            Some(node) if !node.is_empty() => node.clone(),
+            _ => {
+                error(
+                    issues,
+                    "missing-field",
+                    &format!("{base}.node"),
+                    "is required".to_owned(),
+                );
+                String::new()
+            }
+        };
         let execution_class = parse_enum(
             c.execution_class.as_deref(),
             ExecutionClass::parse,

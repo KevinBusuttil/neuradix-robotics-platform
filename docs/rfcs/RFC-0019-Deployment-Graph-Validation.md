@@ -198,3 +198,33 @@ Graph roles and deployment hashes do not install that grant. Graph output is not
 fed into the control loop as authority; trusted composition must provision and
 own the guarded endpoint separately. This does not add graph execution, embedded
 or physical driver qualification, or change declared/resolved identity preimages.
+
+
+## A08 graph-bound authority amendment (Proposed)
+
+- Status: Proposed in milestone step M02.06, not adopted. Proposed owner: Contracts/runtime;
+  independent reviewer: Runtime. Adoption goes through design review; this amendment does not
+  approve itself.
+
+`GraphReport::actuator_paths()` lists, for a valid report with a resolved identity only, every
+connection whose consumer has the manifest role `actuator`: source, target, the target's node and
+compute target, the resolved contract on the edge and its declared delay. These are declarations:
+roles stay labels and the paths grant nothing. Identity preimages, the CLI envelope and the existing
+checks are unchanged, except that a component with an empty `node` name, which the unknown-node
+check skipped, is now reported as `missing-field`, so every valid component is placed on a declared
+node.
+
+A separate host crate, `neuradix-actuator-binding`, is the only place a path meets the actuator
+adapter. Trusted setup supplies a reviewed deployment: a pinned resolved identity and, per approved
+actuator, the edge (source, target, port), mode, driver endpoint, hardware identity, reservation
+receiver and output limits. Binding refuses an unresolved report, a changed identity, an
+undeclared edge and an edge aliased by another edge with the same source, target and contract
+identifier (the A04 binding names the identifier, not the version); a driver must match the reviewed endpoint, mode and hardware identity; and the only
+grant takes a lease and a reservation token from the reviewed receiver and forms the A04 reserved
+permission for exactly the bound binding. A label, a name or an unreviewed path yields no binding.
+Alternatives considered: binding inside the graph crate (it would gain `safety`), inside safety or
+the runtime (simulation and replay could reach it), and scoping the A04 binding key with the
+deployment identity (a safety API and golden change, left open). The reviewed-deployment format
+belongs to WP-B02 and is not fixed; scheduler enforcement stays with WP-B07 and physical
+confirmation with WP-B04 and WP-B05. Details and residuals:
+[WP-A08 graph-bound authority](../implementation/WP-A08-Graph-Bound-Authority.md).

@@ -12,7 +12,9 @@
 //! `contracts` must depend on no internal crate, and nothing may depend on
 //! `cli` or `testkit` as a normal dependency). Not checked: dev and build
 //! dependencies, the dependencies of example packages, and dependencies that
-//! arrive through registry or git packages.
+//! arrive through registry or git packages. One exception: no package,
+//! examples included, may depend on `neuradix-actuator-binding` by any
+//! dependency kind unless `ACTUATOR_BINDING_USERS` lists it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -37,6 +39,14 @@ const RULES: &[(&str, &[&str])] = &[
     ),
     ("neuradix-python", &["neuradix-runtime"]),
     ("neuradix-graph", &["neuradix-contracts"]),
+    // WP-A08 (M02.06): the only crate that joins a resolved graph to the host
+    // actuator adapter. Only packages in `ACTUATOR_BINDING_USERS` may depend
+    // on it, and the simulation, recording, runtime and studio crates must
+    // not reach it or safety.
+    (
+        "neuradix-actuator-binding",
+        &["neuradix-graph", "neuradix-safety", "neuradix-time"],
+    ),
     ("neuradix-sim", &["neuradix-time"]),
     ("neuradix-studio", &["neuradix-record", "neuradix-time"]),
     (
@@ -123,6 +133,11 @@ struct Package {
     path_deps: Vec<(String, PathBuf)>,
 }
 
+/// WP-A08 (M02.06): the packages that may depend on `neuradix-actuator-binding`,
+/// by any dependency kind. None yet: the trusted setup that binds a reviewed
+/// deployment is not part of this workspace.
+const ACTUATOR_BINDING_USERS: &[&str] = &[];
+
 /// What `cargo metadata --no-deps` reports for a workspace.
 struct Workspace {
     packages: Vec<Package>,
@@ -134,9 +149,9 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|e| panic!("canonicalise {}: {e}", path.display()))
 }
 
-/// Every member of the workspace rooted at `root`, from
-/// `cargo metadata --no-deps`, which reads no registry.
-fn workspace(root: &Path) -> Workspace {
+/// `cargo metadata --no-deps` for the workspace rooted at `root`, which reads
+/// no registry.
+fn metadata(root: &Path) -> Value {
     let output = Command::new(env!("CARGO"))
         .args([
             "metadata",
@@ -154,7 +169,13 @@ fn workspace(root: &Path) -> Workspace {
         "cargo metadata failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let metadata: Value = serde_json::from_slice(&output.stdout).expect("cargo metadata JSON");
+    serde_json::from_slice(&output.stdout).expect("cargo metadata JSON")
+}
+
+/// Every member of the workspace rooted at `root`, from
+/// `cargo metadata --no-deps`.
+fn workspace(root: &Path) -> Workspace {
+    let metadata = metadata(root);
     let listed = metadata["packages"].as_array().expect("packages");
     let names: BTreeSet<&str> = listed
         .iter()
@@ -600,4 +621,62 @@ neuradix-i = { path = "../i" }
         ["shim 0.0.0"],
         "only the excluded package is local and outside"
     );
+}
+
+/// WP-A08 (M02.06): no workspace package, examples included, depends on
+/// `neuradix-actuator-binding` as a normal, dev or build dependency, whatever
+/// its target or name, unless `ACTUATOR_BINDING_USERS` lists it.
+#[test]
+fn only_listed_packages_use_the_actuator_binding_crate() {
+    let metadata = metadata(&workspace_root());
+    let packages = metadata["packages"].as_array().expect("packages");
+    assert!(
+        packages
+            .iter()
+            .any(|package| package["name"] == "neuradix-actuator-binding"),
+        "cargo metadata lists no neuradix-actuator-binding"
+    );
+    for package in packages {
+        let name = package["name"].as_str().expect("package name");
+        let uses = package["dependencies"]
+            .as_array()
+            .expect("dependencies")
+            .iter()
+            .any(|dependency| dependency["name"] == "neuradix-actuator-binding");
+        assert!(
+            !uses || ACTUATOR_BINDING_USERS.contains(&name),
+            "`{name}` must not depend on `neuradix-actuator-binding` (listed users: {ACTUATOR_BINDING_USERS:?})"
+        );
+    }
+}
+
+/// WP-A08 (M02.06): through the rules, at any depth, the simulation,
+/// recording, runtime and studio crates reach neither `neuradix-safety` nor
+/// `neuradix-actuator-binding`, so they can hold no actuator adapter or
+/// binding. The CLI, which hosts the replay commands, and example packages may
+/// use `neuradix-safety`; its mode and reservation checks cover them.
+#[test]
+fn simulation_recording_and_runtime_cannot_reach_actuator_authority() {
+    for start in [
+        "neuradix-sim",
+        "neuradix-record",
+        "neuradix-runtime",
+        "neuradix-studio",
+    ] {
+        let mut reach = BTreeSet::new();
+        let mut pending = vec![start];
+        while let Some(name) = pending.pop() {
+            for dependency in allowed(name) {
+                if reach.insert(dependency) {
+                    pending.push(dependency);
+                }
+            }
+        }
+        for forbidden in ["neuradix-safety", "neuradix-actuator-binding"] {
+            assert!(
+                !reach.contains(forbidden),
+                "`{start}` may reach `{forbidden}` through {reach:?}"
+            );
+        }
+    }
 }

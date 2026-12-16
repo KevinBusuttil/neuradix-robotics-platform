@@ -137,7 +137,7 @@ that was checked once through the Actions API and is recorded in
 
 ## Workspace at `41bc653`
 
-<!-- workspace-counts packages=22 crates=17 runnable-examples=4 cross-build-harnesses=1 -->
+<!-- workspace-counts packages=23 crates=18 runnable-examples=4 cross-build-harnesses=1 -->
 
 The workspace has 22 packages, version 0.0.1:
 
@@ -152,6 +152,11 @@ The workspace has 22 packages, version 0.0.1:
 directories holding `deployment.yaml` files; they are not packages. The member
 list is unchanged since `af4e59f` (the PR #35 merge), so the expected count at
 `af4e59f` holds.
+
+The counts marker above states the current tree, which the CI check compares with `cargo
+metadata`: 23 packages and 18 crates, because milestone step M02.06 adds `crates/actuator-binding`
+([WP-A08 graph-bound authority](WP-A08-Graph-Bound-Authority.md)). The prose and the rows stay at
+`41bc653`; the crate gets no claim row here before it merges.
 
 ## Merged pull requests
 

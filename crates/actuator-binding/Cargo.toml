@@ -1,0 +1,19 @@
+[package]
+name = "neuradix-actuator-binding"
+description = "Trusted binding of a reviewed, resolved deployment graph to host actuator adapters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+neuradix-graph = { workspace = true }
+neuradix-safety = { workspace = true }
+neuradix-time = { workspace = true }
+
+[dev-dependencies]
+# Reserved generations from the shared in-memory fault store (trusted test provisioning).
+neuradix-command-core = { workspace = true, features = ["provisioning"] }
+serde_yaml = { workspace = true }
