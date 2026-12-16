@@ -1,6 +1,7 @@
-//! Graph-to-authority binding scenarios (WP-A08, M02.06), named after the A08
-//! review focus in the M01 decision record. Each scenario runs in a separate
-//! process with a ten-second deadline, like the graph and actuator suites.
+//! Graph-to-authority binding scenarios (WP-A08, M02.06): seven named after the
+//! A08 review focus in the M01 decision record, plus a valid instrumented driver
+//! and review validation. Each scenario runs in a separate process with a
+//! ten-second deadline, like the graph and actuator suites.
 //!
 //! Every grant carries a reserved generation from the shared in-memory fault
 //! store, provisioned at epoch 1, so the first value is `(1 << 64) | 1`.

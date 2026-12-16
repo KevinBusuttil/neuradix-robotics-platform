@@ -451,11 +451,11 @@ items were:
   containment.
 - **A06/ACC-08** — broader interchange and scale qualification.
 - **A07/ACC-07** — closed-loop replay evidence.
-- **A08** — graph-to-binding through trusted setup (with B02/B07; the host
-  binding is built in [M02.06](WP-A08-Graph-Bound-Authority.md)), the board store
-  and board driver qualification. The follow-up making reserved permissions
-  mandatory for `ExecutionMode::Live` is integrated in
-  [M02.05](WP-A04-Live-Reserved-Startup.md) (PR #46, `da84f66`).
+- **A08** — graph-to-binding through trusted setup (with B02/B07; since built on
+  the host in [M02.06](WP-A08-Graph-Bound-Authority.md)), the board store, board
+  driver qualification, and a follow-up making reserved permissions mandatory for
+  `ExecutionMode::Live` (since integrated in [M02.05](WP-A04-Live-Reserved-Startup.md),
+  PR #46, `da84f66`).
 
 The next task recommended at PR #24 (Gate A, software-only) was WP-A02's
 transport binding and compact-ID collision handling with a recording migration

@@ -53,9 +53,9 @@
 //! included, that depends on this crate by any dependency kind, and keeps the
 //! simulation, recording, runtime and studio crates from reaching
 //! `neuradix-safety`. The CLI, which hosts the replay commands, and the example
-//! packages may use `neuradix-safety` directly: the simulation, record-and-replay
-//! and Python worker examples do, and the rules check no other example
-//! dependency. For them the mode and reservation checks, not the dependency
+//! packages may use `neuradix-safety` directly: the `auv-depth-sim`,
+//! `minimal-depth-stream` (record and replay) and `python-worker` examples do,
+//! and the rules check no other example dependency. For them the mode and reservation checks, not the dependency
 //! rules, keep simulated and replayed inputs off a live driver.
 //!
 //! # Limits

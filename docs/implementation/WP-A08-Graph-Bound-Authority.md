@@ -92,8 +92,9 @@ The receiver check closes, on this path, the gap that the embedded A04 tests rec
 
 ## Refusals and the review focus
 
-Each row of the A08 review focus maps to the refusal and the scenario in
-`crates/actuator-binding/tests/binding.rs` that shows it. Every refusal changes no adapter state and
+Each row of the A08 review focus in the M01 decision record maps to the refusal and the scenario in
+`crates/actuator-binding/tests/binding.rs` that shows it; the first row (a valid instrumented driver,
+from the step's verify list) and the last (review input) are additions to that focus. Every refusal changes no adapter state and
 makes no driver write with a requested value.
 
 | Review focus | Input | Refusal | Scenario |
@@ -138,8 +139,8 @@ invalid rather than leaving its edge out of the paths.
   refuses any package, examples included, that depends on it by any dependency kind unless listed
   (none is), and checks that the simulation, recording, runtime and studio crates cannot reach it or
   `safety` through the rules at any depth. The CLI, which hosts the replay commands, and the example
-  packages may use `safety` directly: the simulation, record-and-replay and Python worker examples
-  do, and the rules check no other example dependency. For them the adapter's mode and reservation
+  packages may use `safety` directly: the `auv-depth-sim`, `minimal-depth-stream` (record and
+  replay) and `python-worker` examples do, and the rules check no other example dependency. For them the adapter's mode and reservation
   checks, not the dependency rules, keep simulated and replayed inputs off a live driver.
 
 ## Trust assumptions and residuals
