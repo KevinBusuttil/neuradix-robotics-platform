@@ -2,17 +2,21 @@
 
 pub use crate::config::WorkerConfig;
 use crate::heartbeat::Heartbeat;
-use crate::process::{Process, pause_until};
+use crate::process::{Process, TreePlan, pause_until};
 use crate::protocol::{Frames, encode};
 use crate::{
-    CleanupReport, CleanupState, ResourceLimits, ResourceStage, Timeouts, WorkerError,
-    WorkerFailure,
+    CleanupReport, CleanupState, ResourceLimits, ResourceStage, Timeouts, TreeBudget,
+    TreeCleanupState, TreeResource, TreeUsage, WorkerError, WorkerFailure,
 };
 use neuradix_runtime::HealthState;
 use serde_json::{Value, json};
 use std::io;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+/// Minimum spacing of tree samples inside one waiting exchange. Explicit
+/// supervision calls always sample.
+const TREE_SAMPLE_INTERVAL: Duration = Duration::from_millis(10);
 
 struct Deadline {
     io: Instant,
@@ -109,6 +113,8 @@ pub struct PythonWorker {
     cleanup: Option<CleanupReport>,
     heartbeat: Heartbeat,
     resources: ResourceLimits,
+    tree_usage: Option<TreeUsage>,
+    tree_sampled: Instant,
 }
 impl PythonWorker {
     /// Launch and handshake within one total budget. This library must exclusively
@@ -174,7 +180,12 @@ impl PythonWorker {
         );
         deadline.check().map_err(handshake_error)?;
         let heartbeat = Heartbeat::new(config.heartbeat, Instant::now())?;
-        let process = Process::spawn(&mut command, deadline.cleanup_end())?;
+        let tree = config.tree.as_ref().map(|(parent, budget)| TreePlan {
+            parent,
+            budget: *budget,
+            io: deadline.io,
+        });
+        let process = Process::spawn(&mut command, deadline.cleanup_end(), tree)?;
         let mut worker = Self {
             process,
             frames: Frames::new(config.limits),
@@ -190,6 +201,8 @@ impl PythonWorker {
             cleanup: None,
             heartbeat,
             resources,
+            tree_usage: None,
+            tree_sampled: Instant::now(),
         };
         let handshake = (|| {
             let confirmation = worker.receive(&deadline)?;
@@ -204,6 +217,19 @@ impl PythonWorker {
                     errno: None,
                 });
             }
+            // The launcher is now blocked before exec, with limits applied.
+            // Move it into the tree leaf only while it is a confirmed unreaped
+            // child, so its PID cannot have been reused.
+            if worker.process.has_exited()? {
+                return Err(worker.exit_error());
+            }
+            if let Err(error) = worker.process.attach_tree() {
+                if worker.process.has_exited()? {
+                    return Err(worker.exit_error());
+                }
+                return Err(error);
+            }
+            worker.sample_tree(true)?;
             // Removing the first frame before ack preserves a one-message queue.
             // The launcher consumes exactly this ack before exec, so no worker
             // bytes or old handshake data can become an ordinary input command.
@@ -264,10 +290,65 @@ impl PythonWorker {
     pub fn observed_exit(&self) -> Option<crate::ObservedExit> {
         self.process.observed_exit()
     }
-    fn exit_error(&self) -> WorkerError {
-        WorkerError::WorkerExited {
+    /// Exit of the direct child, unless the tree budget explains it.
+    fn exit_error(&mut self) -> WorkerError {
+        let exited = WorkerError::WorkerExited {
             status: format!("{:?}", self.process.observed_exit()),
+        };
+        self.attribute(exited)
+    }
+    /// A failure the tree budget may have caused: an exit, or a closed or
+    /// broken pipe seen before the exit is observable (a group OOM kill
+    /// closes the pipes first). A fresh sample that shows an exceeded budget
+    /// names that cause instead; an OOM kill that the leaf's own limit did not
+    /// cause keeps the original error.
+    fn attribute(&mut self, error: WorkerError) -> WorkerError {
+        match self.sample_tree(true) {
+            Err(budget @ WorkerError::TreeBudgetExceeded { .. }) => budget,
+            _ => error,
         }
+    }
+    /// Sample the tree leaf, if any, and enforce its budget. Unforced samples
+    /// are spaced by [`TREE_SAMPLE_INTERVAL`]. A failed read (the leaf was
+    /// replaced or a controller removed) fails closed with the OS error.
+    fn sample_tree(&mut self, force: bool) -> Result<(), WorkerError> {
+        let now = Instant::now();
+        if !force && now.saturating_duration_since(self.tree_sampled) < TREE_SAMPLE_INTERVAL {
+            return Ok(());
+        }
+        let (Some(budget), Some(sample)) = (self.process.tree_budget(), self.process.tree_usage())
+        else {
+            return Ok(());
+        };
+        self.tree_sampled = now;
+        let usage = sample.map_err(WorkerError::Io)?;
+        self.tree_usage = Some(usage);
+        let resource = if budget.memory_bytes().is_some()
+            && usage.memory_limit_events().is_some_and(|events| events > 0)
+        {
+            TreeResource::Memory
+        } else if usage.cpu_time() >= budget.cpu_time() {
+            TreeResource::Cpu
+        } else {
+            return Ok(());
+        };
+        Err(WorkerError::TreeBudgetExceeded { resource, usage })
+    }
+    /// Confirmed tree budget, memory rounded down to whole pages. `None` is the
+    /// unavailable mode: no tree budget was configured, so aggregate CPU and
+    /// memory of the worker's descendants are neither measured nor bounded and
+    /// only the per-process [`ResourceLimits`] apply. A configured budget that
+    /// the host cannot apply refuses launch instead.
+    pub fn applied_tree_budget(&self) -> Option<TreeBudget> {
+        self.process.tree_budget()
+    }
+    /// Last tree sample taken by a supervision call or by cleanup. After
+    /// cleanup it is final only when [`CleanupReport::tree`] reports
+    /// [`TreeCleanupState::Removed`]: a deferred or supervisor-held leaf may
+    /// still be running, and if cleanup could not read the leaf the last
+    /// earlier sample remains. No I/O.
+    pub fn tree_usage(&self) -> Option<TreeUsage> {
+        self.tree_usage
     }
     /// Bounded startup metadata; worker declarations grant no authority.
     pub fn ready_info(&self) -> &ReadyInfo {
@@ -310,14 +391,16 @@ impl PythonWorker {
         if self.unavailable {
             return Err(WorkerError::Unavailable);
         }
-        let result = self.heartbeat.observe(Instant::now()).and_then(|state| {
-            if self.process.has_exited()? {
-                Err(self.exit_error())
-            } else {
-                Ok(state)
-            }
-        });
+        let result = self.session_state();
         result.map_err(|error| self.retire(error))
+    }
+    fn session_state(&mut self) -> Result<HealthState, WorkerError> {
+        let state = self.heartbeat.observe(Instant::now())?;
+        if self.process.has_exited()? {
+            return Err(self.exit_error());
+        }
+        self.sample_tree(true)?;
+        Ok(state)
     }
 
     /// Perform at most one due ping/pong operation, returning true if confirmed.
@@ -447,6 +530,7 @@ impl PythonWorker {
     fn drain_before_issue(&mut self, deadline: &Deadline) -> Result<(), WorkerError> {
         loop {
             deadline.check()?;
+            self.sample_tree(false)?;
             if let Some(line) = self.frames.pop() {
                 let value: Value = serde_json::from_slice(&line)
                     .map_err(|e| WorkerError::Protocol(format!("invalid worker JSON: {e}")))?;
@@ -476,6 +560,7 @@ impl PythonWorker {
         let mut written = 0;
         while written < bytes.len() {
             deadline.check()?;
+            self.sample_tree(false)?;
             if self.process.has_exited()? {
                 return Err(self.exit_error());
             }
@@ -491,7 +576,7 @@ impl PythonWorker {
                         e.kind(),
                         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                     ) => {}
-                Err(e) => return Err(WorkerError::Io(e)),
+                Err(e) => return Err(self.attribute(WorkerError::Io(e))),
             }
             let read = self.pump()?;
             if written == before && !read {
@@ -507,7 +592,7 @@ impl PythonWorker {
                 if self.process.has_exited()? {
                     Err(self.exit_error())
                 } else {
-                    Err(WorkerError::StdoutClosed)
+                    Err(self.attribute(WorkerError::StdoutClosed))
                 }
             }
             Ok(n) => {
@@ -522,12 +607,13 @@ impl PythonWorker {
             {
                 Ok(false)
             }
-            Err(e) => Err(WorkerError::Io(e)),
+            Err(e) => Err(self.attribute(WorkerError::Io(e))),
         }
     }
     fn receive(&mut self, deadline: &Deadline) -> Result<Value, WorkerError> {
         loop {
             deadline.check()?;
+            self.sample_tree(false)?;
             if let Some(line) = self.frames.pop() {
                 let value: Value = serde_json::from_slice(&line)
                     .map_err(|e| WorkerError::Protocol(format!("invalid worker JSON: {e}")))?;
@@ -552,6 +638,9 @@ impl PythonWorker {
         self.heartbeat.fail(WorkerFailure::Shutdown);
         self.frames.clear();
         let report = self.process.finish(end);
+        if let Some(usage) = self.process.final_usage() {
+            self.tree_usage = Some(usage);
+        }
         self.cleanup = Some(report);
         report
     }
@@ -567,7 +656,10 @@ impl PythonWorker {
         Self::with_cleanup(error, report)
     }
     fn with_cleanup(error: WorkerError, report: CleanupReport) -> WorkerError {
-        if report.state == CleanupState::Reaped && report.signal_error.is_none() {
+        let tree_clean = report.tree.is_none_or(|tree| {
+            tree.state == TreeCleanupState::Removed && tree.kill_error.is_none()
+        });
+        if report.state == CleanupState::Reaped && report.signal_error.is_none() && tree_clean {
             error
         } else {
             WorkerError::Cleanup {

@@ -247,7 +247,7 @@ and embedded software boundaries. Remaining A08 work:
 1. Connect graph-level roles to trusted binding in the executable graph path
    (B02/B07 dependency), so resolved deployments produce `ActuatorBinding`s and
    grants only through trusted setup; add graph-to-adapter conformance tests —
-   **partial, host only**: M02.06 (in review) adds the
+   **partial, host only**: M02.06 (integrated, PR #47) adds the
    [graph-bound binding path](WP-A08-Graph-Bound-Authority.md) for the host
    adapter, with its conformance tests. The reviewed-deployment format (B02),
    scheduler enforcement (B07) and binding this embedded adapter remain.
@@ -284,7 +284,7 @@ boundaries' setup. Board qualification follows once a board package exists;
 Manufacturing remains a future consumer and does not reorder this plan.
 That increment is now integrated (PR #24) in [WP-A04.4](WP-A04.4-Generation-Reservation.md).
 After it, the remaining A08 items are the graph-to-binding path (with B02/B07;
-the host binding is built in [M02.06](WP-A08-Graph-Bound-Authority.md)), a
+the host binding is integrated in [M02.06](WP-A08-Graph-Bound-Authority.md)), a
 qualified board `ReservationStore` (B04/B05) and board driver qualification. The
 follow-up that makes reserved permissions mandatory for `ExecutionMode::Live` is
 integrated in [M02.05](WP-A04-Live-Reserved-Startup.md) (PR #46, `da84f66`).

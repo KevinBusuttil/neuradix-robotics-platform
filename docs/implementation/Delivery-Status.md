@@ -34,7 +34,8 @@ Step counts measure how work is organised, not percentage complete.
 | M02.03 | WP-A02 · Finish the wire decision | Built; RFC-0024 drafted as Proposed, not adopted | Integrated on `main` at `8ad6f45` (PR #44) | Evidence pending: independent Embedded review, then adoption of RFC-0024 by the platform lead through design review | Contracts/runtime, to be named | M02.04 |
 | M02.04 | WP-A03 · Build independent device conformance vectors | Built: vectors, harness, result format and host checker; no board run | Integrated on `main` at `01ea453` (PR #45) | Evidence pending: independent Contracts/runtime review; physical Uno vectors and measured stack in M04.07 | Embedded, to be named | M02.05 |
 | M02.05 | WP-A04 · Require reserved permissions at live startup | Built: live adapters need a reserved generation from the first grant; Simulation and Replay keep an explicit offline compatibility path | Integrated on `main` at `da84f66` (PR #46) | Evidence pending: independent Embedded review | Safety/runtime, to be named | M02.06 |
-| M02.06 | WP-A08 · Bind a validated graph to runtime authority | Built: declared actuator paths on resolved graphs and a host binding crate that joins them, through a reviewed deployment, to the A04 reserved grant; no scheduler, board or embedded binding; RFC-0019 amendment drafted as Proposed, not adopted | In review on `claude/modest-clarke-leqhcd` (PR #47) | Evidence pending: independent Runtime review, then adoption of the RFC-0019 amendment through design review | Contracts/runtime, to be named | M02.07 |
+| M02.06 | WP-A08 · Bind a validated graph to runtime authority | Built: declared actuator paths on resolved graphs and a host binding crate that joins them, through a reviewed deployment, to the A04 reserved grant; no scheduler, board or embedded binding; RFC-0019 amendment drafted as Proposed, not adopted | Integrated on `main` at `5d616ce` (PR #47) | Evidence pending: independent Runtime review, then adoption of the RFC-0019 amendment through design review | Contracts/runtime, to be named | M02.07 |
+| M02.07 | WP-A05 · Bound extension resource use as a group | Built: an opt-in cgroup v2 leaf per worker launch with a supervisor-checked lifetime CPU budget for the whole tree, an optional kernel memory limit and whole-leaf cleanup; an unconfigured worker is unchanged; RFC-0018 amendment drafted as Proposed, not adopted | In review on `claude/modest-clarke-leqhcd` | Evidence pending: independent Runtime review, then adoption of the RFC-0018 amendment through design review | Runtime/SDK, to be named | M02.08 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -1185,12 +1186,124 @@ first commit, `59e9f50`; the follow-up re-ran the checks its changes affect.
 | Final automated check | Two reviewers on `59e9f50` (code follow-up; docs and evidence), each followed by a verifier that tried to refute every finding; reviewers ran probes and mutants in scratch copies and reproduced the stated counts | Findings verified before they are applied | PASS: no code defect. The earlier fixes held under probes: unversioned, padded and other-version aliases; the receiver check before any write; whitespace-only nodes, which are `unknown-node`; renamed, build and dev dependencies on the crate; transitive reach from the recording crate. Eight low findings, all confirmed and all about wording, applied in the follow-up: the notes named only the simulation example among the example packages that use `safety` (also `minimal-depth-stream` and `python-worker`); the design said `ReviewedDeployment::new` checks the name grammar (`ReviewedActuator::new` and `PermittedDriver::new` do); the migration paragraph left out the empty-node change; a WP-A08 note still called M02.05 built; the mutation row's alias wording named a condition mutant that was not run; the summary row left out the Proposed RFC-0019 amendment; the "safety label" refusal case named no component; the tests bullet overstated how the scenarios are named. For the seventh, a review naming a second component with the role `safety` and no edge into the thruster is now refused as `PathNotDeclared`; with the path match ignoring the source and the two older source cases removed, that case still fails on its own, as does `label_only_claim_confers_nothing`, whose `Safety` has an edge into the thruster | Automated |
 | Follow-up verification | One verifier on the follow-up diff, checking each new claim against the code, `cargo metadata`, the mutation log, the Actions API and the notes' history; it re-ran the source-blind mutant in a scratch copy | Findings verified before they are applied | PASS after fixes: the eight fixes and the new rows held, and the new case's graph is valid and refused as stated. Four low wording problems, applied in a second follow-up: the mutant sentence did not say that `label_only_claim_confers_nothing` also kills that mutant; the WP-A04.4 edit took the Live follow-up out of a list of what remained at PR #24, which made the list wrong about the past (only its status annotation changes now); the test file header still said every scenario is named after the A08 review focus; and "record-and-replay example" named no package (now `auv-depth-sim`, `minimal-depth-stream` and `python-worker`) | Automated |
 | Follow-up re-checks, after each follow-up | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings`; `cargo doc --locked --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"`; the binding, graph, CLI and architecture tests above; the link, whitespace, privacy and inventory checks | As above | PASS: clean, and the test counts are unchanged, since the new case is in an existing scenario. Links over the eleven Markdown files the branch now changes: 446 resolved, none broken. The privacy scan over the 2,873 lines added since `da84f66` matched only the word "customer" in this table's own descriptions of the scan. Inventory as above | Self |
+| Follow-up: CI on this branch | Actions API: push run 49783202011 and pull-request run 49783211526 on `8dcfc32`; push run 49784535751 and pull-request run 49784541469 on `da1fc8f` (PR #47) | All five jobs pass | PASS: five of five in each of the four runs | CI |
+| Automated pull-request review | The repository's code-review bot on `da1fc8f`, after the pull request was marked ready | Findings considered before merge | Completed with no findings. An automated review, not the independent Runtime review | Automated |
+| `main` CI after PR #47 | Actions API: run 49785917447 on `5d616ce` (push to `main`) | All five jobs pass | PASS: five of five jobs. Recorded in M02.07 | CI |
 | Independent Runtime review | Not yet requested | n/a | NOT RUN | Runtime |
 
 **Missing evidence:** the independent Runtime review of M02.06 and design review of the RFC-0019
 amendment; the reviewed-deployment format and its authentication (WP-B02); graph execution and
 delay enforcement (WP-B07); a binding for the embedded adapter; driver and hardware identity on a
 qualified board (WP-B04 and WP-B05).
+
+## M02.07 · WP-A05 · Bound extension resource use as a group
+
+Recorded 16 December 2026 against `main` at `5d616ce`, the PR #47 merge. Its `main` CI run
+49785917447 passed all five jobs. No other pull request was open.
+
+**Scope.** High risk: processes, resources and recovery. Inspect `crates/python` and
+`python/neuradix_worker.py`; keep the existing launch, heartbeat, timeout, process cleanup and
+restart accounting; choose a measurable Linux process-tree budget for a worker and its children,
+with a clear unavailable mode; document aggregated CPU and memory measurements and the supported
+host assumptions; keep supervision off the local control path. Checks: the brief's scenarios
+(blocked input, flooded or closed output, hang, descendant load, termination and failed restart;
+total wait including cleanup under an external timeout; a failed launch consuming its budget
+before Python runs; control continuity, platform limits, no leftover test processes and the
+Python SDK suite), the regression commands, a new CI job, source mutations, the workspace and an
+adversarial review. GPU limits, escaped-session containment, other operating systems and
+deployment supervision with B07 stay open, as the M01 record keeps them.
+
+**Delivered** ([WP-A05 worker tree budget](WP-A05-Worker-Tree-Budget.md)):
+
+- In `neuradix-python`, an opt-in `TreeBudget`: a lifetime CPU budget for the whole tree,
+  1..=86,400 seconds, and an optional memory limit, 16 MiB..=1 TiB. Each configured launch gets a
+  fresh cgroup v2 leaf under an absolute, operator-delegated parent, made after the existing
+  admission slot is taken, never adopting an existing name, held by a locked directory descriptor
+  and limited to no sub-cgroups. The supervisor moves the waiting launcher into the leaf after
+  `limits-v1` and before the start acknowledgement and verifies that the leaf holds only it, so
+  Python never runs outside the leaf. CPU is checked on the caller's supervision thread at every
+  session check and at most every 10 ms in the wait loops, with no new thread; memory is enforced
+  by the kernel with no swap and a group OOM kill, and only the leaf's own `oom` event is
+  attributed to the budget. Cleanup keeps the existing deadline and reserve and adds `cgroup.kill`,
+  a wait for an empty leaf and inode-checked removal; whatever is unfinished goes to the existing
+  bounded reaper, which holds the admission slot until the child and the leaf are both gone.
+  `TreeSetup { stage, errno }` refuses a budget the host cannot apply, and
+  `TreeBudgetExceeded { resource, usage }` with `WorkerFailure::TreeBudget` reports an exceeded
+  one. Without a budget nothing changes. The launcher, the protocol and the Python SDK are
+  unchanged.
+- Tests: in `tests/tree.rs`, 3 default scenarios and 17 delegated ones, ignored by default because
+  they need a delegated cgroup v2 directory. Each runs in its own process under a 10-second
+  external timeout and prints one `NRX_TREE_EVIDENCE` line. `tests/tree_memory.rs` has 4 ignored
+  memory scenarios that need the memory controller. The library adds 3 ignored and 5 default
+  tests, one of them for the heartbeat failure mapping. A new CI job, *Python worker tree
+  budget (delegated cgroup v2)*, on `ubuntu-24.04`, builds the operator layout with root-owned
+  ceilings, runs the 24 ignored tests as the runner user, requires one evidence line per listed
+  test and then fails on any leftover process or leaf.
+- Notes: the new WP-A05 tree note with the design, unavailable mode, host assumptions, operator
+  layout, stale-leaf procedure, local measurements, compatibility and residuals; a Proposed RFC-0018
+  amendment (not adopted; reviewer Runtime); the plan's WP-A05 progress line; the earlier A05 notes;
+  the WP-A01 tool prerequisites (a delegated cgroup v2 row and the 22 new ignored tests, 29 in
+  all); the README test command. M02.06 is now integrated on `main` at `5d616ce` (PR #47), and its
+  follow-up CI, automated review and `main` CI runs are recorded above. The capability register
+  marks M02.06 integrated; M02.07 is not added before integration. The merged-state inventory's
+  counts are unchanged: no package was added.
+
+**Rule 2.** The proposed reviewer, the Runtime role, has no M02 change of its own, so no pending
+change of the reviewer's is altered.
+
+**Migration.**
+
+| Change | Who is affected | Migration |
+|---|---|---|
+| New `WorkerError::TreeSetup` and `WorkerError::TreeBudgetExceeded` | Exhaustive matches on `WorkerError` | Add arms or a wildcard |
+| New `WorkerFailure::TreeBudget` | Exhaustive matches on `WorkerFailure` | Add an arm |
+| New public field `CleanupReport::tree` | Struct literals and patterns without `..` | Add `tree: None` or `..` |
+| `WorkerError::Cleanup` also wraps a tree cleanup that was not `Removed` or whose `cgroup.kill` failed | Tree-configured workers only | Match the cause through `Cleanup`, as before |
+| New types and builders | None | Additive and opt-in |
+| Workers without a tree budget | None | Unchanged behaviour |
+
+An operator who wants the budget delegates a cgroup v2 subtree as the WP-A05 note describes and
+calls `WorkerConfig::with_tree_budget(parent, budget)?`. No stored data, CLI or no_std crate changes.
+
+**Checks traced:** WP-A05 acceptance "Workers that never read stdin, flood stdout, close stdout
+while remaining alive, hang or spawn children cannot indefinitely block the supervisor or grow
+queues without bound. Recovery obeys the restart budget", for a tree-budgeted worker on Linux, now
+including the CPU and memory its children use together and descendants that leave the process
+group. WP-A05 and ACC-09 stay partial.
+
+**Verification.** Checks ran on the working tree based on `5d616ce`, on Linux 6.18.44 with 4 CPUs,
+Rust 1.94.1, `RUSTFLAGS="-D warnings"` as in CI, and Python 3.13.18. The sandbox runs as root, which the
+launcher refuses, so the `neuradix-python` binaries ran as `nobody`, built from a copy of the tree
+that compared equal to the working tree. This host is hybrid: its cgroup v2 hierarchy has the
+`cpu.stat` interface but not the memory controller. The delegated runs used a stand-in for the CI
+layout, a root-made subtree on that hierarchy with a supervisor cgroup and a `workers` directory
+delegated to `nobody`, removed after each run.
+
+| Check | Command or method | Expected | Result | Reviewer |
+|---|---|---|---|---|
+| `main` CI after PR #47 | Actions API, run 49785917447 on `5d616ce` | All jobs pass | PASS, five of five (also recorded under M02.06) | CI |
+| Brief's regression commands | `timeout --signal=TERM --kill-after=5s 120s cargo test --locked -p neuradix-python`, its binaries run as `nobody`; `timeout --signal=TERM --kill-after=5s 30s python3 -B -m unittest discover -s python/tests -v` as `nobody` | Pass | 110 listed: 85 passed, 1 failed, 24 ignored. Library 18 (3 ignored), `worker` 4, `bounded` 23, `heartbeat` 17, `resources` 16 with `privileged_launcher_rejected` failing, `tree` 3 (17 ignored), `tree_memory` 0 (4 ignored), `platform` 0, the launcher 0, and 4 documentation examples. The failure needs passwordless `sudo`, which this sandbox lacks and CI provides; it is unchanged from M02.06. Python SDK: PASS, 6 | Self |
+| Delegated tree scenarios | The 17 ignored `tree` scenarios with `--ignored --nocapture`, as `nobody` inside the stand-in subtree, five times | Pass, one evidence line each | PASS: 17 of 17 in each of the five runs, 17 evidence lines each. Covered: descendant CPU aggregated within 7.0 to 8.8 ms of the processes' own `getrusage`; the CPU budget enforced during a request, during the handshake and at an idle poll, detected 1.7 to 26.4 ms past the budget; an exit, and a closed stdout, after an exceeded budget reported as the budget; setsid escapees, nested children and a fork churn killed at shutdown; blocked stdin, flood, closed stdout and hang bounded; shutdown and drop removing the leaf; failed restarts charged with Python started once; a missing memory controller, a cgroup file and an unwritable parent refused before Python; a failed spawn removing its leaf; a supervisor pulled into the leaf, or unable to read its own cgroup, never killed; a replaced leaf reported lost and left untouched; local control continuing at a 5 ms cadence, largest gap 5.2 to 6.6 ms. Values in the WP-A05 note | Self |
+| Total wait including cleanup | Each delegated scenario under a 10-second external timeout and each binary under `timeout 120s`; the waits measured from the call to its return, cleanup included | Within the configured total | PASS: blocked stdin and hang 201.4 to 202.5 ms and flood and closed stdout 2.4 to 3.0 ms under a 300 ms total with a 100 ms reserve; CPU enforcement returned after 0.50 to 0.55 s; every scenario checks its own bound | Self |
+| Ignored library tests | `cargo test -p neuradix-python --lib -- --ignored --nocapture` as `nobody` in the stand-in subtree, three times | Pass | PASS: 3 of 3 each time. A leaf name is never adopted and a replaced name is reported lost and left untouched; attachment refuses a zombie, a missing PID and a second member; a deferred leaf holds its admission slot until removed | Self |
+| Memory scenarios | The 4 ignored `tree_memory` scenarios | Pass in CI | NOT RUN here: the host's memory controller is on cgroup v1. Run anyway, each fails at once naming WP-A01, as intended. The CI job runs them | CI |
+| No leftover test processes | After each delegated run, the subtree's leaves and `cgroup.procs`, and a process listing for the fixtures | None | PASS: no leaf, no process and no fixture process after any run; the teardown removed the subtree | Self |
+| Compile-fail example | The `TreeBudget` snippet compiled in a scratch crate against the tree | Fails for its stated reason only | PASS: E0616, the private field | Self |
+| Format and lints | `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets -- -D warnings` | Clean | PASS: both clean | Self |
+| Workspace tests | `cargo test --locked --workspace --no-fail-fast --exclude neuradix-python`, run as root, with `neuradix-python` run as above; counted with `-- --list` | Pass | PASS: outside `neuradix-python`, 609 distinct tests passed (616 listed, 7 ignored), 0 failed, in 102 test binaries and documentation-test suites, every result line reporting 0 failed; the log's 667 passes include child-process re-runs. The 616 are those recorded for M02.06: no other package's tests changed. `neuradix-python` as in the regression row | Self |
+| Ignored tests | `cargo test --locked --workspace -- --ignored --list` | 29, each run in one required job | PASS: 31, the 7 earlier ones and the 24 new `neuradix-python` tests, which only the new job runs with `--ignored` | Self |
+| Documentation build | `cargo doc --locked --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` | No warning | PASS | Self |
+| Claim inventory | `python3 tools/ci/check_claim_inventory.py docs/implementation/WP-A01-Merged-State-Inventory.md`, then with `--self-test` | Pass | PASS: 33 rows, workspace 23 packages, 18 crates, 4 runnable examples, 1 cross-build harness; 30 of 30 mutations refused, 31 of 31 detector cases | Self |
+| Source mutations | 22 changes in a copy of the tree, each applied, run against the delegated `tree` scenarios and the library tests including the ignored ones, then restored | Each fails tests | PASS, 22 of 22. Killed: no `cgroup.kill`; the self-guard always false; the reaper without the self-guard; no sample in the receive loop; a 1 s sample interval; no sample at session checks; no inode check on removal; a deferred leaf released while busy; a tree cleanup not wrapped as a failure; a failed spawn keeping its leaf; no attachment; an existing name adopted; no populated wait; sub-cgroups allowed; `0` written to `cgroup.kill`; CPU never enforced; no membership check; no attribution at exit; the guard failing open; no attribution of a closed stdout; rollback without the inode check; no identity check on open. Five first survived and are killed by tests added in this step: the membership check (a second member is now refused) and exit attribution (a worker that exits after its tree exceeded the budget), found in the first round, and three of the four mutants of the review fixes below (closed-stdout attribution, and the identity checks on rollback and open). The closed-stdout mutant depends on timing: it was killed in three of three runs, and the fixed code passes whichever event comes first | Self |
+| Links, whitespace and privacy | A relative-link and anchor check over the 16 changed or new Markdown files (heading slugs and `<a name>` anchors); `git diff --check`; a trailing-space, tab and final-newline scan of the new files; a scan of the added lines for e-mail addresses, currency amounts, URLs outside the repository, personal names, credential assignments and customer terms | No broken link; no output; none | PASS: 487 links resolved, none broken, including both links to this section; `git diff --check` printed nothing; the new files have no trailing space, tab or missing final newline; the scan of 3,712 added lines matched only the word "customer" in this row's own description of the scan | Self |
+| Automated adversarial review | Four reviewers on the working tree before commit (kernel interface; worker and supervision; tests, harness and CI; contract and documentation), each followed by a verifier that tried to refute every finding. Reviewers did not run tests | Findings verified before they are applied | PASS: 10 findings, 8 distinct, all confirmed, none refuted, all applied before commit. Medium: the documents linked to a Delivery-Status section that did not exist yet (this section); two tests demanded `WorkerExited` where the same exit can be read first as `StdoutClosed`, as the existing suites allow (now either is accepted, through one helper). Low: the self-guard failed open, so an unreadable `/proc/self/cgroup` would have let cleanup or the reaper kill a supervisor inside the leaf (now it counts as inside; new scenario with no free descriptor); a closed stdout or broken pipe after a group OOM kill was not attributed to the budget (now it is; new scenario closing stdout at the budget); the rollback after a failed leaf set-up removed the name without checking its inode (now the inode is recorded at creation, checked on open and before removal; new unit test); the scenario count in the WP note was wrong; the documents said every refused launch is charged, which holds only for a replacement under the supervisor; `tree_usage()` after cleanup was called final when the leaf was not removed. Reported twice: the self-guard and the rollback, by the kernel and contract reviewers | Automated |
+| Independent Runtime review | Not yet requested | n/a | NOT RUN | Runtime |
+
+**Missing evidence:** the CI run of the new job, including the four memory scenarios and their
+measurements (recorded in a later commit); the independent Runtime review of M02.07 and design
+review of the RFC-0018 amendment; a deployment layout under systemd and its supervision with B07;
+GPU limits; containment of processes that leave the leaf; other operating systems and kernels before
+5.14.
 
 ## Next step
 
@@ -1201,13 +1314,17 @@ open until the independent Embedded review and adoption through design review; M
 decision record its status. M02.04 is integrated; WP-A03 stays open until physical Uno vectors,
 measured stack and timing, and an independent review. M02.05 is integrated; WP-A04 stays partial
 until the independent Embedded review, a qualified board generation store and board integration,
-the rig's physical safe response, and timing and resource evidence. M02.06 is built and in review,
+the rig's physical safe response, and timing and resource evidence. M02.06 is integrated,
 and its RFC-0019 amendment is Proposed; WP-A08 stays partial until the independent Runtime review,
 adoption of the amendment through design review, the reviewed-deployment format in the WP-B02 lock
 manifest, scheduler enforcement in WP-B07, a binding for the embedded adapter, and board driver
-qualification in WP-B04 and WP-B05. The next step is **M02.07 · WP-A05 · Bound extension resource
-use as a group**: inspect `crates/python` and `python/neuradix_worker.py`; keep the existing launch,
-heartbeat, timeout, process cleanup and restart accounting; choose a measurable Linux process-tree
-budget for a worker and its children, with a clear unavailable mode; document aggregated CPU and
-memory measurements and the supported host assumptions; and keep supervision off the local control
-path.
+qualification in WP-B04 and WP-B05. M02.07 is built and in review, and its RFC-0018 amendment is
+Proposed; WP-A05 stays partial until the independent Runtime review, adoption of the amendment
+through design review, the memory evidence from CI, GPU limits, containment of processes that leave
+the leaf, other operating systems and deployment supervision with WP-B07. The next step is
+**M02.08 · WP-A06 · Bound all native recording entry points**: inspect
+`crates/cli/src/app/record.rs` and the bounded current-format loader in
+`crates/cli/src/app/migrate.rs`; replace the unbounded native read in the shared path; trace
+`record inspect`, `replay run`, `record export`, `explain command`, `studio timeline` and
+`studio series` and any new callers; and preserve legacy migration, MCAP behaviour, output
+atomicity and diagnostics.

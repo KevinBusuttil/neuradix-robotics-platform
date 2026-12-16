@@ -1,11 +1,11 @@
 //! Validated worker I/O and deadline configuration.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{ResourceLimits, WorkerError};
+use crate::{ResourceLimits, TreeBudget, WorkerError};
 
 /// Immutable wire/storage limits. Line sizes include the terminating newline.
 /// One request is outstanding at a time; there is no outbound request queue.
@@ -193,6 +193,7 @@ pub struct WorkerConfig {
     pub(crate) heartbeat: HeartbeatPolicy,
     pub(crate) resource_launcher: Option<PathBuf>,
     pub(crate) resources: ResourceLimits,
+    pub(crate) tree: Option<(PathBuf, TreeBudget)>,
 }
 impl WorkerConfig {
     /// Configure an interpreter and script with bounded defaults.
@@ -209,6 +210,7 @@ impl WorkerConfig {
             heartbeat: HeartbeatPolicy::default(),
             resource_launcher: None,
             resources: ResourceLimits::default(),
+            tree: None,
         }
     }
     /// Set trusted structured startup configuration; launch bounds its encoding.
@@ -267,6 +269,44 @@ impl WorkerConfig {
     /// Requested immutable resource policy, before platform page rounding.
     pub fn resources(&self) -> ResourceLimits {
         self.resources
+    }
+    /// Bound each launch's whole process tree with `budget`, in a fresh cgroup
+    /// v2 leaf created under `cgroup_parent` (Linux only).
+    ///
+    /// `cgroup_parent` must be an absolute path to a trusted cgroup v2
+    /// directory that the operator delegated to the supervisor's user: it may
+    /// create directories there and its `cgroup.procs` and the common ancestor
+    /// it shares with the supervisor's own cgroup allow the move. For a memory
+    /// budget the operator also enables the memory controller in its
+    /// `cgroup.subtree_control`. Place the supervisor itself outside this
+    /// directory, and set any hard ceilings (`pids.max`, `memory.max`,
+    /// `cgroup.max.descendants`) on it or above, where workers cannot change
+    /// them. The parent and budget are set together. A launch that the host
+    /// cannot apply them to is refused with [`WorkerError::TreeSetup`]; under
+    /// [`crate::WorkerSupervisor`] a refused replacement is charged to the
+    /// restart budget before it is attempted, while the initial start and a
+    /// direct [`crate::PythonWorker::launch`] return the error.
+    pub fn with_tree_budget(
+        mut self,
+        cgroup_parent: impl Into<PathBuf>,
+        budget: TreeBudget,
+    ) -> Result<Self, WorkerError> {
+        let parent = cgroup_parent.into();
+        if !parent.is_absolute() {
+            return Err(WorkerError::InvalidConfig(
+                "tree budget cgroup parent must be absolute",
+            ));
+        }
+        self.tree = Some((parent, budget));
+        Ok(self)
+    }
+    /// Requested tree budget, before page rounding; `None` when not configured.
+    pub fn tree_budget(&self) -> Option<TreeBudget> {
+        self.tree.as_ref().map(|(_, budget)| *budget)
+    }
+    /// Configured delegated cgroup v2 parent for tree leaves.
+    pub fn cgroup_parent(&self) -> Option<&Path> {
+        self.tree.as_ref().map(|(parent, _)| parent.as_path())
     }
     /// Configured immutable responsiveness policy.
     pub fn heartbeat(&self) -> HeartbeatPolicy {

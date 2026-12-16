@@ -156,7 +156,7 @@ list is unchanged since `af4e59f` (the PR #35 merge), so the expected count at
 The counts marker above states the current tree, which the CI check compares with `cargo
 metadata`: 23 packages and 18 crates, because milestone step M02.06 adds `crates/actuator-binding`
 ([WP-A08 graph-bound authority](WP-A08-Graph-Bound-Authority.md)). The prose and the rows stay at
-`41bc653`; the crate gets no claim row here before it merges.
+`41bc653`, so the crate, integrated at `5d616ce` (PR #47), has no claim row here, like the other merges since then.
 
 ## Merged pull requests
 

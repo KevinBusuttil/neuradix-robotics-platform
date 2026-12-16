@@ -11,6 +11,25 @@ pub enum WorkerError {
         /// Reported OS errno when available; None denotes validation/protocol failure.
         errno: Option<i32>,
     },
+    /// A configured tree budget could not be established; the worker was not
+    /// run without it. Python never executed (the launcher was still waiting
+    /// for its start acknowledgement, or was never spawned).
+    #[error("worker tree budget setup failed at {stage:?} (errno {errno:?})")]
+    TreeSetup {
+        /// Bounded setup stage.
+        stage: crate::TreeStage,
+        /// OS errno when available; None denotes a refused value or layout.
+        errno: Option<i32>,
+    },
+    /// The worker's process tree reached its aggregate budget and was retired.
+    /// Memory is reported only when the leaf's own limit invoked the OOM killer.
+    #[error("worker process tree exceeded its {resource:?} budget ({usage:?})")]
+    TreeBudgetExceeded {
+        /// Budgeted resource that was reached.
+        resource: crate::TreeResource,
+        /// Accounting sample that decided it.
+        usage: crate::TreeUsage,
+    },
     /// A due heartbeat did not receive its matching pong before expiry.
     #[error("python worker heartbeat timed out")]
     HeartbeatTimeout,
@@ -76,8 +95,9 @@ pub enum WorkerError {
         limit: usize,
     },
 
-    /// Cleanup could not establish normal direct-child reaping. The original
-    /// operation failure and bounded cleanup outcome are retained together.
+    /// Cleanup could not establish normal direct-child reaping or remove the
+    /// worker's tree leaf. The original operation failure and bounded cleanup
+    /// outcome are retained together.
     #[error("{cause}; cleanup: {report:?}")]
     Cleanup {
         /// Original failure.

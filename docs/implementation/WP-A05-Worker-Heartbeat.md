@@ -253,3 +253,9 @@ results alone do not close it. A04 physical rig response, board timing/restart
 behavior, a board generation store (host durable reservation is integrated in
 [WP-A04.4](WP-A04.4-Generation-Reservation.md)) and stack/resource measurements
 remain separate. WP-A05 and WP-A04 stay partial; Gate A stays open.
+
+M02.07 (in review, not integrated) adds an opt-in [aggregate budget for a worker's
+process tree](WP-A05-Worker-Tree-Budget.md): a cgroup v2 leaf per launch, a
+supervisor-checked lifetime CPU budget, an optional kernel memory limit and
+whole-leaf cleanup that also kills setsid descendants still in the leaf. GPU limits,
+processes that leave the leaf, other OS backends and deployment supervision stay open.

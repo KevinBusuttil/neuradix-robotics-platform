@@ -1,7 +1,8 @@
 # WP-A08: Binding a validated graph to runtime authority
 
-**Status:** built in milestone step M02.06, based on `main` at `da84f66` (the PR #46 merge), and in
-review on branch `claude/modest-clarke-leqhcd`. The independent Runtime review is pending. Software
+**Status:** built in milestone step M02.06 and integrated on `main` at `5d616ce`
+([PR #47](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/47)); post-merge `main`
+CI run 49785917447 passed. The independent Runtime review is pending. Software
 only: no scheduler, board or physical driver is involved. WP-A08 stays partial. Proposed owner:
 Contracts/runtime. Proposed independent reviewer: Runtime ([M01 decision record, section
 7](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages)).

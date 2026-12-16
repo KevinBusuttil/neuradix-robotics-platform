@@ -246,3 +246,92 @@ jobs:
           dpkg-query -W gcc-avr avr-libc binutils-avr
       - name: Verify actual ATmega328P numeric ABI, binary64 refusal and device vector harness build
         run: cargo test --locked -p neuradix-embedded-codegen --test avr -- --ignored --nocapture
+
+  # WP-A05 (M02.07): aggregate process-tree budget tests need a delegated
+  # cgroup v2 subtree with the memory controller. The runner's step shell moves
+  # itself into supervisor/; cargo, the tests, their scenario processes and the
+  # launchers inherit it. Ceilings on workers/ stay root-owned. Never run cargo
+  # under sudo: the launcher refuses root.
+  python-tree-budget:
+    name: Python worker tree budget (delegated cgroup v2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NRX_CG: /sys/fs/cgroup/neuradix-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain (triggers pinned install)
+        run: |
+          rustup show active-toolchain || rustup show
+          rustc --version
+          python3 --version
+      - name: Build neuradix-python tests outside the subtree
+        shell: bash
+        run: timeout --signal=TERM --kill-after=5s 600s cargo test --locked -p neuradix-python --no-run
+      - name: Delegate a cgroup v2 subtree with root-owned ceilings
+        shell: bash
+        run: |
+          set -u
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          uname -r
+          systemctl --version | head -n 1
+          nproc
+          id
+          findmnt -no FSTYPE,OPTIONS /sys/fs/cgroup
+          grep -E '^CONFIG_HZ=' "/boot/config-$(uname -r)" || echo 'kernel config unavailable'
+          swapon --show
+          echo "step shell: $(cat /proc/$$/cgroup)"
+          echo "root controllers: $(cat /sys/fs/cgroup/cgroup.controllers)"
+          # Root is exempt from the no-internal-process rule. cpu.stat needs no controller.
+          echo '+memory +pids' | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null
+          sudo mkdir "$NRX_CG" "$NRX_CG/supervisor" "$NRX_CG/workers"
+          # Top-down while neuradix-ci and workers hold no process.
+          echo '+memory +pids' | sudo tee "$NRX_CG/cgroup.subtree_control" >/dev/null
+          echo '+memory' | sudo tee "$NRX_CG/workers/cgroup.subtree_control" >/dev/null
+          test -e "$NRX_CG/workers/memory.swap.max"
+          echo 0 | sudo tee "$NRX_CG/workers/memory.swap.max" >/dev/null
+          echo 2G | sudo tee "$NRX_CG/workers/memory.max" >/dev/null
+          echo 1024 | sudo tee "$NRX_CG/workers/pids.max" >/dev/null
+          echo 128 | sudo tee "$NRX_CG/workers/cgroup.max.descendants" >/dev/null
+          test -e "$NRX_CG/workers/cgroup.kill"
+          # Delegate only what attachment, leaf creation and the self-guard test need.
+          sudo chown "$(id -u):$(id -g)" "$NRX_CG/cgroup.procs" "$NRX_CG/supervisor/cgroup.procs" "$NRX_CG/workers"
+          stat -c '%U %a %n' "$NRX_CG/cgroup.procs" "$NRX_CG/supervisor/cgroup.procs" "$NRX_CG/workers" "$NRX_CG/workers/cgroup.subtree_control" "$NRX_CG/workers/memory.max"
+          echo "workers controllers: $(cat "$NRX_CG/workers/cgroup.controllers")"
+          grep -qw memory "$NRX_CG/workers/cgroup.subtree_control"
+      - name: Tree budget tests inside the subtree (external timeout)
+        shell: bash
+        run: |
+          set -u
+          echo $$ | sudo tee "$NRX_CG/supervisor/cgroup.procs" >/dev/null
+          test "$(cat /proc/$$/cgroup)" = "0::/neuradix-ci/supervisor"
+          export NEURADIX_TEST_CGROUP_PARENT="$NRX_CG/workers"
+          log="$RUNNER_TEMP/tree.log"
+          timeout --signal=TERM --kill-after=5s 180s cargo test --locked -p neuradix-python --test tree -- --ignored --nocapture 2>&1 | tee -a "$log"
+          timeout --signal=TERM --kill-after=5s 180s cargo test --locked -p neuradix-python --test tree_memory -- --ignored --nocapture 2>&1 | tee -a "$log"
+          timeout --signal=TERM --kill-after=5s 60s cargo test --locked -p neuradix-python --lib -- --ignored --nocapture 2>&1 | tee -a "$log"
+          listed=$(cargo test -q --locked -p neuradix-python --lib --test tree --test tree_memory -- --ignored --list | grep -c ': test$')
+          ran=$(grep -c '^NRX_TREE_EVIDENCE ' "$log")
+          echo "ignored tree tests listed: $listed, evidence lines: $ran"
+          test "$listed" -gt 0
+          test "$ran" -eq "$listed"
+      - name: No leftover processes or cgroups
+        if: always()
+        shell: bash
+        run: |
+          test -d "$NRX_CG" || exit 0
+          # The test step's shell has exited, so nothing may remain anywhere in the subtree.
+          for _ in $(seq 100); do grep -qx 'populated 0' "$NRX_CG/cgroup.events" && break; sleep 0.02; done
+          status=0
+          if ! grep -qx 'populated 0' "$NRX_CG/cgroup.events"; then
+            status=1
+            echo 'LEFTOVER PROCESSES:'
+            find "$NRX_CG" -name cgroup.procs -print -exec cat {} \;
+          fi
+          leaves=$(find "$NRX_CG/workers" -mindepth 1 -type d)
+          if [ -n "$leaves" ]; then status=1; printf 'LEFTOVER CGROUPS:\n%s\n' "$leaves"; fi
+          echo 1 | sudo tee "$NRX_CG/cgroup.kill" >/dev/null
+          for _ in $(seq 100); do grep -qx 'populated 0' "$NRX_CG/cgroup.events" && break; sleep 0.02; done
+          find "$NRX_CG" -mindepth 1 -depth -type d -exec sudo rmdir {} +
+          sudo rmdir "$NRX_CG"
+          exit "$status"

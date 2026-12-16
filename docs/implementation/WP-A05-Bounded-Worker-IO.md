@@ -229,3 +229,9 @@ enforcement, escaped-session containment, additional OS backends and deployment
 supervision remain WP-A05/B07 work. ACC-09 cannot close on I/O tests alone.
 Physical control response, board timer/reset behavior and resource qualification
 remain separate A04/ACC-05 evidence. Gate A stays open.
+
+M02.07 (in review, not integrated) adds an opt-in [aggregate budget for a worker's
+process tree](WP-A05-Worker-Tree-Budget.md): a cgroup v2 leaf per launch, a
+supervisor-checked lifetime CPU budget, an optional kernel memory limit and
+whole-leaf cleanup that also kills setsid descendants still in the leaf. GPU limits,
+processes that leave the leaf, other OS backends and deployment supervision stay open.
