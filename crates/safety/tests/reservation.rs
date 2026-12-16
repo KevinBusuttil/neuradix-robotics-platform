@@ -1,4 +1,7 @@
-//! Host generation-reservation scenarios H1–H14 (WP-A04.4).
+//! Host generation-reservation scenarios H1–H24 (WP-A04.4; H15–H24 for M02.05:
+//! a live adapter, from `new` or `new_reserved`, requires a reserved generation
+//! from its first grant; simulation and replay `new` adapters are the offline
+//! compatibility path).
 //!
 //! Every scenario runs in a child process of this test binary through
 //! [`run_child`]: stdout is piped and drained by a reader thread (so a chatty
@@ -49,7 +52,7 @@ use neuradix_safety::{
     Outcome, RejectReason, SessionConfig, SessionError, SharedTimeline,
 };
 use neuradix_time::{ClockDomain, Duration, Timestamp};
-use support::{FaultStore, provisioned};
+use support::{Fault, FaultStore, Tear, provisioned};
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -315,7 +318,11 @@ const CAPABILITY: &str = "thrust";
 const DRIVER: &str = "driver/one";
 
 fn binding() -> ActuatorBinding {
-    ActuatorBinding::new(HOLDER, CAPABILITY, DRIVER, ExecutionMode::Live).expect("binding")
+    binding_in(ExecutionMode::Live)
+}
+
+fn binding_in(mode: ExecutionMode) -> ActuatorBinding {
+    ActuatorBinding::new(HOLDER, CAPABILITY, DRIVER, mode).expect("binding")
 }
 
 fn key_for(receiver: [u8; 16], binding: &ActuatorBinding) -> ReservationKey {
@@ -507,15 +514,20 @@ impl<S: ReservationStore> ReservationStore for Counting<S> {
     }
 }
 
-// Host actuator fixtures.
+// Host actuator fixtures. The plain helpers are live; the `_in` variants take
+// the mode and use its clock domain.
 
 fn t(ms: i128) -> Timestamp {
-    Timestamp::new(ClockDomain::Monotonic, ms * 1_000_000)
+    at(ExecutionMode::Live, ms)
 }
 
-fn policy() -> CommandPolicy {
+fn at(mode: ExecutionMode, ms: i128) -> Timestamp {
+    Timestamp::new(mode.clock_domain(), ms * 1_000_000)
+}
+
+fn policy_in(mode: ExecutionMode) -> CommandPolicy {
     CommandPolicy::new(
-        SharedTimeline::new(1, ClockDomain::Monotonic).expect("timeline"),
+        SharedTimeline::new(1, mode.clock_domain()).expect("timeline"),
         Duration::from_millis(500),
         Duration::ZERO,
         Duration::from_millis(2_000),
@@ -524,15 +536,40 @@ fn policy() -> CommandPolicy {
 }
 
 fn lease(g: Generation, issued_ms: i128, expires_ms: i128) -> AuthorityLease {
+    lease_in(ExecutionMode::Live, g, issued_ms, expires_ms)
+}
+
+fn lease_in(
+    mode: ExecutionMode,
+    g: Generation,
+    issued_ms: i128,
+    expires_ms: i128,
+) -> AuthorityLease {
+    let session = SessionConfig::new(
+        g,
+        at(mode, issued_ms),
+        at(mode, expires_ms),
+        policy_in(mode),
+    );
     AuthorityLease::new(
         Identity::new(HOLDER),
         Capability::new(CAPABILITY),
-        SessionConfig::new(g, t(issued_ms), t(expires_ms), policy()).expect("session"),
+        session.expect("session"),
         None,
     )
 }
 
 fn command(g: Generation, sequence: u64, ms: i128, value: f64) -> CommandRequest {
+    command_in(ExecutionMode::Live, g, sequence, ms, value)
+}
+
+fn command_in(
+    mode: ExecutionMode,
+    g: Generation,
+    sequence: u64,
+    ms: i128,
+    value: f64,
+) -> CommandRequest {
     CommandRequest::new(
         Identity::new(HOLDER),
         Capability::new(CAPABILITY),
@@ -540,8 +577,8 @@ fn command(g: Generation, sequence: u64, ms: i128, value: f64) -> CommandRequest
         CommandMeta {
             generation: g,
             sequence,
-            source_at: t(ms),
-            deadline: t(ms + 500),
+            source_at: at(mode, ms),
+            deadline: at(mode, ms + 500),
             timeline: 1,
         },
     )
@@ -556,13 +593,14 @@ struct Trace {
 struct Driver {
     trace: Rc<RefCell<Trace>>,
     endpoint: &'static str,
+    mode: ExecutionMode,
 }
 impl ActuatorDriver for Driver {
     fn endpoint(&self) -> &str {
         self.endpoint
     }
     fn mode(&self) -> ExecutionMode {
-        ExecutionMode::Live
+        self.mode
     }
     fn write(&mut self, value: f64) -> Result<(), DriverError> {
         let mut trace = self.trace.borrow_mut();
@@ -577,8 +615,19 @@ impl ActuatorDriver for Driver {
 
 type Shared = Rc<RefCell<Trace>>;
 
-/// A `new_reserved` (strict) or legacy `new` adapter over a traced driver.
+/// A live `new_reserved` (strict) or `new` adapter over a traced driver. Both
+/// refuse unreserved permissions from the first grant.
 fn adapter(strict: bool, fail_at: Option<usize>) -> (ActuatorAdapter<Driver>, Shared) {
+    adapter_in(ExecutionMode::Live, strict, fail_at)
+}
+
+/// `adapter` for any mode. A simulation or replay `new` adapter is the offline
+/// compatibility path: unreserved permissions until the first reserved grant.
+fn adapter_in(
+    mode: ExecutionMode,
+    strict: bool,
+    fail_at: Option<usize>,
+) -> (ActuatorAdapter<Driver>, Shared) {
     let trace = Rc::new(RefCell::new(Trace {
         calls: Vec::new(),
         fail_at,
@@ -586,8 +635,9 @@ fn adapter(strict: bool, fail_at: Option<usize>) -> (ActuatorAdapter<Driver>, Sh
     let driver = Driver {
         trace: Rc::clone(&trace),
         endpoint: DRIVER,
+        mode,
     };
-    let config = ActuatorConfig::new(binding(), -1.0, 1.0, 10.0, 0.0).expect("config");
+    let config = ActuatorConfig::new(binding_in(mode), -1.0, 1.0, 10.0, 0.0).expect("config");
     let adapter = if strict {
         ActuatorAdapter::new_reserved(config, driver)
     } else {
@@ -606,7 +656,25 @@ fn only_safe_output(trace: &Shared) -> bool {
 }
 
 fn reserved_permission(g: Generation, token: ReservedGeneration) -> DriverPermission {
-    DriverPermission::reserved(binding(), lease(g, 0, 60_000), token).expect("reserved permission")
+    reserved_permission_in(ExecutionMode::Live, g, token)
+}
+
+fn reserved_permission_in(
+    mode: ExecutionMode,
+    g: Generation,
+    token: ReservedGeneration,
+) -> DriverPermission {
+    DriverPermission::reserved(binding_in(mode), lease_in(mode, g, 0, 60_000), token)
+        .expect("reserved permission")
+}
+
+/// An unreserved permission (`DriverPermission::new`) for `g`.
+fn unreserved(g: Generation) -> DriverPermission {
+    unreserved_in(ExecutionMode::Live, g)
+}
+
+fn unreserved_in(mode: ExecutionMode, g: Generation) -> DriverPermission {
+    DriverPermission::new(binding_in(mode), lease_in(mode, g, 0, 60_000)).expect("permission")
 }
 
 // ---------------------------------------------------------------------------
@@ -629,12 +697,23 @@ fn reservation_child() {
         "h7" => child_h7(&scenario_root()),
         "h8" => child_h8(&scenario_root()),
         "h9" => child_h9(&scenario_root()),
-        "h10_boot1" => child_h10_boot1(&scenario_root()),
-        "h10_boot2" => child_h10_boot2(&scenario_root()),
+        "h10_boot1" => child_restart_boot1(&scenario_root(), true),
+        "h10_boot2" => child_restart_boot2(&scenario_root(), true),
         "h11" => child_h11(),
         "h12" => child_h12(),
-        "h13" => child_h13(&scenario_root()),
+        "h13" => child_timer_rollover(&scenario_root(), true),
         "h14" => child_h14(&scenario_root()),
+        "h15" => child_h15(),
+        "h16" => child_h16(),
+        "h17" => child_h17(),
+        "h18" => child_h18(),
+        "h19" => child_h19(),
+        "h20_boot1" => child_restart_boot1(&scenario_root(), false),
+        "h20_boot2" => child_restart_boot2(&scenario_root(), false),
+        "h21" => child_timer_rollover(&scenario_root(), false),
+        "h22" => child_h22(),
+        "h23" => child_h23(),
+        "h24" => precedence_over_reservation_required(false),
         other => panic!("unknown reservation child case {other:?}"),
     }
     let mut stdout = std::io::stdout().lock();
@@ -1360,18 +1439,32 @@ fn child_h9(root: &Path) {
 }
 
 // ---------------------------------------------------------------------------
-// H10 host_reserved_adapter_restart
+// H10 host_reserved_adapter_restart, H20 live_new_adapter_restart
 // ---------------------------------------------------------------------------
 
 #[test]
 fn h10_host_reserved_adapter_restart() {
-    let scenario = ScenarioDir::new("h10");
+    restart_across_boots("h10");
+}
+
+/// H10 with live `ActuatorAdapter::new` adapters in both boots.
+#[test]
+fn h20_live_new_adapter_restart() {
+    restart_across_boots("h20");
+}
+
+/// Boot 1 activates g1 and loses power; boot 2 refuses unreserved regrants and
+/// boot-1 traffic, then activates a newer reserved g2. `case` selects the
+/// adapter: h10 `new_reserved`, h20 `new` (both live).
+fn restart_across_boots(case: &str) {
+    let scenario = ScenarioDir::new(case);
     let dir = owner_only(scenario.root.join("store"));
     provision_dir(&dir, key(), 1);
 
     // Boot 1 activates g1, runs to t = 10 s, then loses power while active.
-    let (status, boot1) = run_child("h10_boot1", &scenario.env());
-    assert_fault_exit("h10_boot1", status);
+    let boot1_case = format!("{case}_boot1");
+    let (status, boot1) = run_child(&boot1_case, &scenario.env());
+    assert_fault_exit(&boot1_case, status);
     assert_eq!(boot1, [value(1, 1)]);
 
     // Boot 2: clock restarts at 0; the replayed g1 is rejected, g2 accepted.
@@ -1380,14 +1473,16 @@ fn h10_host_reserved_adapter_restart() {
         (DIR_ENV, scenario.root.as_os_str()),
         (REPLAY_ENV, OsStr::new(&g1)),
     ];
-    let (status, boot2) = run_child("h10_boot2", &env);
-    assert_success("h10_boot2", status);
+    let boot2_case = format!("{case}_boot2");
+    let (status, boot2) = run_child(&boot2_case, &env);
+    assert_success(&boot2_case, status);
     // Window 4: boot 1's unused values 2..=4 are skipped.
     assert_eq!(boot2, [value(1, 5)]);
 }
 
-fn child_h10_boot1(root: &Path) {
-    let (mut adapter, trace) = adapter(true, None);
+fn child_restart_boot1(root: &Path, strict: bool) {
+    let (mut adapter, trace) = adapter(strict, None);
+    assert!(adapter.requires_reserved_generations());
     adapter.port(ExecutionMode::Live, t(0)).tick(None);
     let mut store = open_store(&root.join("store"));
     let mut reserver = open_reserver(&mut store, key(), unprotected(4));
@@ -1416,25 +1511,53 @@ fn child_h10_boot1(root: &Path) {
     std::process::exit(FAULT_EXIT);
 }
 
-fn child_h10_boot2(root: &Path) {
+fn child_restart_boot2(root: &Path, strict: bool) {
     let g1 = generation(
         std::env::var(REPLAY_ENV)
             .expect("replayed generation")
             .parse()
             .expect("decimal generation"),
     );
-    let (mut adapter, trace) = adapter(true, None);
+    let (mut adapter, trace) = adapter(strict, None);
+    assert!(adapter.requires_reserved_generations());
     let report = adapter.port(ExecutionMode::Live, t(0)).tick(None);
     assert_eq!(report.permission, PermissionStatus::Missing);
+    assert_eq!(trace.borrow().calls, [0.0]);
+
+    // Unreserved regrants refused with no I/O: boot 1's generation, and the
+    // value this boot reserves next (window 4 after boot 1's commit).
+    let squat = generation(value(1, 5));
+    for g in [g1, squat] {
+        assert_eq!(
+            adapter.grant(unreserved(g), t(10)).map(|_| ()).unwrap_err(),
+            PermissionError::ReservationRequired,
+            "{:#x}",
+            g.get()
+        );
+        assert_eq!(driver_calls(&trace), 1, "{:#x}", g.get());
+        assert_eq!(adapter.binding_count(), 0);
+    }
+    // A replayed boot-1 command before any grant: safe output only.
+    let report = adapter
+        .port(ExecutionMode::Live, t(20))
+        .tick(Some(command(g1, 6, 20, 0.9)));
+    assert_eq!(report.permission, PermissionStatus::Missing);
+    assert!(report.decision.is_none());
+    assert_eq!(report.generation, None);
+    assert_eq!(report.output, 0.0);
+    assert_eq!(trace.borrow().calls, [0.0, 0.0]);
+
     let mut store = open_store(&root.join("store"));
     let mut reserver = open_reserver(&mut store, key(), unprotected(4));
     let token = reserver.reserve().expect("reserve");
     let g2 = token.generation();
     assert!(g2 > g1);
+    // The refused squat left no trace: the same value is granted reserved.
+    assert_eq!(g2, squat);
     announce(g2.get());
     // Boot 2's monotonic clock restarted at 0.
     adapter
-        .grant(reserved_permission(g2, token), t(0))
+        .grant(reserved_permission(g2, token), t(30))
         .expect("grant g2");
 
     // Replayed g1 commands carrying fresh boot-2 timestamps and sequences.
@@ -1527,68 +1650,26 @@ fn child_h11() {
     assert_eq!(report.permission, PermissionStatus::Missing);
     assert_eq!(report.generation, None);
 
-    // Precedence (as E19): each earlier check wins over ReservationRequired,
-    // with 0 driver calls from the refused grant.
-    let unreserved = || {
-        DriverPermission::new(binding(), lease(generation(value(1, 1)), 0, 60_000))
-            .expect("permission")
-    };
-    let (mut shut, trace) = adapter(true, None);
-    shut.shutdown(t(0));
-    let before = driver_calls(&trace);
-    assert_eq!(
-        shut.grant(unreserved(), t(1)).map(|_| ()).unwrap_err(),
-        PermissionError::Shutdown
-    );
-    assert_eq!(driver_calls(&trace), before);
+    // Precedence and check order (as E19) on the strict adapter.
+    precedence_over_reservation_required(true);
 
-    let (mut faulted, trace) = adapter(true, Some(1));
-    faulted.port(ExecutionMode::Live, t(0)).tick(None);
-    assert!(faulted.driver_fault().is_some());
-    let before = driver_calls(&trace);
-    assert_eq!(
-        faulted.grant(unreserved(), t(1)).map(|_| ()).unwrap_err(),
-        PermissionError::DriverFault
-    );
-    assert_eq!(driver_calls(&trace), before);
-
-    let (mut strict, trace) = adapter(true, None);
-    let wrong_binding = DriverPermission::new(
-        other_driver.clone(),
-        lease(generation(value(1, 1)), 0, 60_000),
-    )
-    .expect("permission");
-    assert_eq!(
-        strict.grant(wrong_binding, t(0)).map(|_| ()).unwrap_err(),
-        PermissionError::BindingMismatch
-    );
-    let simulated_now = Timestamp::new(ClockDomain::Simulation, 0);
-    assert_eq!(
-        strict
-            .grant(unreserved(), simulated_now)
-            .map(|_| ())
-            .unwrap_err(),
-        PermissionError::ModeMismatch
-    );
-    assert_eq!(driver_calls(&trace), 0);
-
-    // The latch is not set by a failed reserved grant (as E20).
-    let (mut legacy, trace) = adapter(false, None);
+    // The latch is not set by a failed reserved grant (as E20), on the offline
+    // compatibility path: a simulation `new` adapter accepts unreserved grants.
+    let sim = ExecutionMode::Simulation;
+    let (mut legacy, trace) = adapter_in(sim, false, None);
+    assert!(!legacy.requires_reserved_generations());
     let legacy_high = generation(value(2, 5));
     legacy
-        .grant(
-            DriverPermission::new(binding(), lease(legacy_high, 0, 60_000)).expect("p"),
-            t(0),
-        )
+        .grant(unreserved_in(sim, legacy_high), at(sim, 0))
         .expect("legacy grant");
     let calls = driver_calls(&trace);
     let mut store = FaultStore::erased(0xFF);
-    let token = first_token(&mut store, &binding(), 1);
+    let token = first_token(&mut store, &binding_in(sim), 1);
     let g = token.generation();
     assert!(g < legacy_high);
     assert_eq!(
         legacy
-            .grant(reserved_permission(g, token), t(1))
+            .grant(reserved_permission_in(sim, g, token), at(sim, 1))
             .map(|_| ())
             .unwrap_err(),
         PermissionError::Session(SessionError::ReusedGeneration)
@@ -1597,39 +1678,59 @@ fn child_h11() {
     assert_eq!(driver_calls(&trace), calls);
     let higher = generation(value(2, 6));
     legacy
-        .grant(
-            DriverPermission::new(binding(), lease(higher, 0, 60_000)).expect("p"),
-            t(2),
-        )
+        .grant(unreserved_in(sim, higher), at(sim, 2))
         .expect("unreserved higher grant still accepted");
 
-    // A successful reserved grant latches a legacy adapter (as E6).
-    let (mut legacy, trace) = adapter(false, None);
+    // Live counterpart: a live `new` adapter requires reservations from
+    // construction, so the same legacy grant is refused before any driver call
+    // and installs nothing.
+    let (mut live, trace) = adapter(false, None);
+    assert!(live.requires_reserved_generations());
+    assert_eq!(
+        live.grant(unreserved_in(ExecutionMode::Live, legacy_high), t(0))
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::ReservationRequired
+    );
+    assert_eq!(driver_calls(&trace), 0);
+    assert_eq!(live.binding_count(), 0);
+    assert!(live.requires_reserved_generations());
+    let report = live
+        .port(ExecutionMode::Live, t(1))
+        .tick(Some(command(legacy_high, 0, 1, 0.9)));
+    assert_eq!(report.permission, PermissionStatus::Missing);
+    assert_eq!(report.generation, None);
+    assert!(report.decision.is_none());
+    assert_eq!(report.output, 0.0);
+    assert_eq!(trace.borrow().calls, [0.0]);
+
+    // A successful reserved grant latches a simulation `new` adapter (as E6).
+    let (mut legacy, trace) = adapter_in(sim, false, None);
     let mut store = FaultStore::erased(0xFF);
-    let token = first_token(&mut store, &binding(), 1);
+    let token = first_token(&mut store, &binding_in(sim), 1);
     let g1 = token.generation();
     legacy
-        .grant(reserved_permission(g1, token), t(0))
+        .grant(reserved_permission_in(sim, g1, token), at(sim, 0))
         .expect("reserved grant");
     assert!(legacy.requires_reserved_generations());
     let calls = driver_calls(&trace);
-    let unreserved_higher =
-        DriverPermission::new(binding(), lease(generation(value(1, 9)), 0, 60_000)).expect("p");
+    let unreserved_higher = unreserved_in(sim, generation(value(1, 9)));
     assert_eq!(
         legacy
-            .grant(unreserved_higher, t(1))
+            .grant(unreserved_higher, at(sim, 1))
             .map(|_| ())
             .unwrap_err(),
         PermissionError::ReservationRequired
     );
     assert_eq!(driver_calls(&trace), calls);
-    let report = legacy.port(ExecutionMode::Live, t(2)).tick(None);
+    let report = legacy.port(sim, at(sim, 2)).tick(None);
     assert_eq!(report.generation, Some(g1));
     // The refused unreserved grant installed nothing: a command carrying its
     // generation is rejected and only the safe output is written (the check runs
     // before the lease is installed, as on the embedded boundary).
     let calls = driver_calls(&trace);
-    let report = legacy.port(ExecutionMode::Live, t(3)).tick(Some(command(
+    let report = legacy.port(sim, at(sim, 3)).tick(Some(command_in(
+        sim,
         generation(value(1, 9)),
         0,
         3,
@@ -1642,37 +1743,87 @@ fn child_h11() {
     assert_eq!(report.output, 0.0);
     assert_eq!(driver_calls(&trace), calls + 1);
     assert!(only_safe_output(&trace));
+}
+
+/// Precedence (as E19) on a live adapter, `new_reserved` (`strict`, H11) or
+/// `new` (H24): each earlier check wins over ReservationRequired with 0 driver
+/// calls from the refused grant, and the reservation requirement precedes the
+/// control-time check.
+fn precedence_over_reservation_required(strict: bool) {
+    let other_driver =
+        ActuatorBinding::new(HOLDER, CAPABILITY, "driver/two", ExecutionMode::Live).expect("b");
+    let unreserved = || {
+        DriverPermission::new(binding(), lease(generation(value(1, 1)), 0, 60_000))
+            .expect("permission")
+    };
+    let (mut shut, trace) = adapter(strict, None);
+    assert!(shut.requires_reserved_generations());
+    shut.shutdown(t(0));
+    let before = driver_calls(&trace);
+    assert_eq!(
+        shut.grant(unreserved(), t(1)).map(|_| ()).unwrap_err(),
+        PermissionError::Shutdown
+    );
+    assert_eq!(driver_calls(&trace), before);
+
+    let (mut faulted, trace) = adapter(strict, Some(1));
+    faulted.port(ExecutionMode::Live, t(0)).tick(None);
+    assert!(faulted.driver_fault().is_some());
+    let before = driver_calls(&trace);
+    assert_eq!(
+        faulted.grant(unreserved(), t(1)).map(|_| ()).unwrap_err(),
+        PermissionError::DriverFault
+    );
+    assert_eq!(driver_calls(&trace), before);
+
+    let (mut live, trace) = adapter(strict, None);
+    let wrong_binding = DriverPermission::new(
+        other_driver.clone(),
+        lease(generation(value(1, 1)), 0, 60_000),
+    )
+    .expect("permission");
+    assert_eq!(
+        live.grant(wrong_binding, t(0)).map(|_| ()).unwrap_err(),
+        PermissionError::BindingMismatch
+    );
+    let simulated_now = Timestamp::new(ClockDomain::Simulation, 0);
+    assert_eq!(
+        live.grant(unreserved(), simulated_now)
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::ModeMismatch
+    );
+    assert_eq!(driver_calls(&trace), 0);
+    assert_eq!(live.binding_count(), 0);
 
     // Check order (as E19): the reservation requirement precedes the
     // control-time check. After a reserved grant at t(50), an unreserved grant at
     // the regressed time t(40) is ReservationRequired, while a reserved token at
     // the same time reaches the control-time check.
-    let (mut strict, trace) = adapter(true, None);
+    let (mut live, trace) = adapter(strict, None);
     let mut store = FaultStore::erased(0xFF);
     let token = first_token(&mut store, &binding(), 1);
     let g = token.generation();
-    strict
-        .grant(reserved_permission(g, token), t(50))
+    live.grant(reserved_permission(g, token), t(50))
         .expect("reserved grant at t(50)");
     let calls = driver_calls(&trace);
     let late = DriverPermission::new(binding(), lease(generation(value(1, 9)), 0, 60_000))
         .expect("permission");
     assert_eq!(
-        strict.grant(late, t(40)).map(|_| ()).unwrap_err(),
+        live.grant(late, t(40)).map(|_| ()).unwrap_err(),
         PermissionError::ReservationRequired
     );
     let mut store = FaultStore::erased(0xFF);
     let token = first_token(&mut store, &binding(), 2);
     let later = token.generation();
     assert_eq!(
-        strict
-            .grant(reserved_permission(later, token), t(40))
+        live.grant(reserved_permission(later, token), t(40))
             .map(|_| ())
             .unwrap_err(),
         PermissionError::Session(SessionError::InvalidEvaluationTime)
     );
     assert_eq!(driver_calls(&trace), calls);
-    let report = strict.port(ExecutionMode::Live, t(60)).tick(None);
+    let report = live.port(ExecutionMode::Live, t(60)).tick(None);
     assert_eq!(report.generation, Some(g));
 }
 
@@ -1712,26 +1863,38 @@ fn child_h12() {
 }
 
 // ---------------------------------------------------------------------------
-// H13 host_timer_rollover_reconstruction (as E22)
+// H13 host_timer_rollover_reconstruction (as E22), H21 with live `new`
 // ---------------------------------------------------------------------------
 
 #[test]
 fn h13_host_timer_rollover_reconstruction() {
-    let scenario = ScenarioDir::new("h13");
-    let (status, generations) = run_child("h13", &scenario.env());
-    assert_success("h13", status);
+    timer_rollover("h13");
+}
+
+/// H13 with live `ActuatorAdapter::new` adapters before and after reconstruction.
+#[test]
+fn h21_live_new_timer_rollover_reconstruction() {
+    timer_rollover("h21");
+}
+
+/// `case` selects the adapter: h13 `new_reserved`, h21 `new` (both live).
+fn timer_rollover(case: &str) {
+    let scenario = ScenarioDir::new(case);
+    let (status, generations) = run_child(case, &scenario.env());
+    assert_success(case, status);
     // g1 activated; g2 burned by the refused grant; g3 activated after reconstruction.
     assert_eq!(generations, [value(1, 1), value(1, 3)]);
 }
 
-fn child_h13(root: &Path) {
+fn child_timer_rollover(root: &Path, strict: bool) {
     const RUN_TO: i128 = 3_600_000; // one hour, in ms
     let dir = owner_only(root.join("store"));
     provision_dir(&dir, key(), 1);
     let mut store = open_store(&dir);
     let mut reserver = open_reserver(&mut store, key(), unprotected(4));
 
-    let (mut first, _) = adapter(true, None);
+    let (mut first, first_trace) = adapter(strict, None);
+    assert!(first.requires_reserved_generations());
     first.port(ExecutionMode::Live, t(0)).tick(None);
     let token = reserver.reserve().expect("reserve");
     let g1 = token.generation();
@@ -1767,6 +1930,7 @@ fn child_h13(root: &Path) {
     );
     let token = reserver.reserve_from_window().expect("window token");
     let g2 = token.generation();
+    let before = driver_calls(&first_trace);
     assert_eq!(
         first
             .grant(reserved_permission(g2, token), t(10))
@@ -1774,11 +1938,20 @@ fn child_h13(root: &Path) {
             .unwrap_err(),
         PermissionError::Session(SessionError::InvalidEvaluationTime)
     );
-    first.shutdown(t(10));
+    assert_eq!(
+        driver_calls(&first_trace),
+        before,
+        "refused grant: 0 driver calls"
+    );
+    assert_eq!(
+        first.shutdown(t(10)).generation,
+        Some(g1),
+        "g1 still installed"
+    );
     drop(first);
 
-    // Reconstruction: a new strict adapter and a fresh token.
-    let (mut second, trace) = adapter(true, None);
+    // Reconstruction: a new adapter of the same kind and a fresh token.
+    let (mut second, trace) = adapter(strict, None);
     let report = second.port(ExecutionMode::Live, t(10)).tick(None);
     assert_eq!(report.permission, PermissionStatus::Missing);
     let token = reserver.reserve_from_window().expect("window token");
@@ -1934,4 +2107,531 @@ fn child_h14(root: &Path) {
         "no tmp in the original either"
     );
     assert_eq!(read_image(&moved), before);
+}
+
+// ---------------------------------------------------------------------------
+// H15–H24 (M02.05): a live adapter from `ActuatorAdapter::new` requires a
+// reserved generation from its first grant. H20 and H21 are above, with H10 and
+// H13.
+// ---------------------------------------------------------------------------
+
+/// An epoch-1 reserver for the live binding over a freshly provisioned store.
+fn memory_reserver(store: &mut FaultStore) -> GenerationReserver<&mut FaultStore> {
+    provisioned(store, key(), 1);
+    open_reserver(store, key(), unprotected(4))
+}
+
+// H15 live_new_refuses_unreserved_first_grant -------------------------------
+
+#[test]
+fn h15_live_new_refuses_unreserved_first_grant() {
+    let (status, generations) = run_child("h15", &[]);
+    assert_success("h15", status);
+    assert_eq!(generations, [value(1, 1)]);
+}
+
+fn child_h15() {
+    let (mut adapter, trace) = adapter(false, None);
+    // Fixed at construction, which makes no driver call.
+    assert!(adapter.requires_reserved_generations());
+    assert_eq!(driver_calls(&trace), 0);
+    // Generation 1, the first value a provisioned epoch-1 reserver issues (a
+    // squat on it) and the largest generation.
+    for g in [1, value(1, 1), u128::MAX] {
+        let permission = unreserved(generation(g));
+        assert!(!permission.is_reserved());
+        assert_eq!(
+            adapter.grant(permission, t(0)).map(|_| ()).unwrap_err(),
+            PermissionError::ReservationRequired,
+            "{g:#x}"
+        );
+        assert_eq!(driver_calls(&trace), 0, "{g:#x}");
+        assert_eq!(adapter.binding_count(), 0, "{g:#x}");
+        assert!(adapter.requires_reserved_generations(), "{g:#x}");
+    }
+    // A valid-looking command finds no permission: safe output only.
+    let report = adapter.port(ExecutionMode::Live, t(100)).tick(Some(command(
+        generation(value(1, 1)),
+        0,
+        100,
+        0.25,
+    )));
+    assert_eq!(report.permission, PermissionStatus::Missing);
+    assert_eq!(report.generation, None);
+    assert!(report.decision.is_none());
+    assert_eq!(report.output, 0.0);
+    assert_eq!(report.write_result, Some(Ok(())));
+    assert_eq!(trace.borrow().calls, [0.0]);
+    assert_eq!(adapter.last_accepted_at(), None);
+
+    // The refused squat left no trace: the reserved value(1, 1) is granted.
+    let mut store = FaultStore::erased(0xFF);
+    let token = first_token(&mut store, &binding(), 1);
+    let g1 = token.generation();
+    assert_eq!(g1.get(), value(1, 1));
+    announce(g1.get());
+    let report = adapter
+        .grant(reserved_permission(g1, token), t(200))
+        .expect("reserved grant");
+    assert_eq!(report.permission, PermissionStatus::Initialized);
+    assert_eq!(report.generation, Some(g1));
+    assert_eq!(trace.borrow().calls, [0.0, 0.0]);
+    let report = adapter
+        .port(ExecutionMode::Live, t(300))
+        .tick(Some(command(g1, 0, 300, 0.25)));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    assert_eq!(trace.borrow().calls, [0.0, 0.0, 0.25]);
+    adapter.shutdown(t(400));
+}
+
+// H16 live_new_reserved_first_grant ------------------------------------------
+
+#[test]
+fn h16_live_new_reserved_first_grant() {
+    let (status, generations) = run_child("h16", &[]);
+    assert_success("h16", status);
+    assert_eq!(generations, [value(1, 1)]);
+}
+
+fn child_h16() {
+    let (mut adapter, trace) = adapter(false, None);
+    let mut store = FaultStore::erased(0xFF);
+    let mut reserver = memory_reserver(&mut store);
+    let token = reserver.reserve().expect("reserve");
+    let g1 = token.generation();
+    announce(g1.get());
+    assert_eq!(driver_calls(&trace), 0);
+    let report = adapter
+        .grant(reserved_permission(g1, token), t(0))
+        .expect("reserved grant");
+    // Exactly one safe write establishes the output.
+    assert_eq!(report.permission, PermissionStatus::Initialized);
+    assert_eq!(report.generation, Some(g1));
+    assert!(report.decision.is_none());
+    assert_eq!(report.output, 0.0);
+    assert_eq!(report.write_result, Some(Ok(())));
+    assert_eq!(report.fallback_result, None);
+    assert_eq!(trace.borrow().calls, [0.0]);
+
+    let report = adapter
+        .port(ExecutionMode::Live, t(100))
+        .tick(Some(command(g1, 0, 100, 0.25)));
+    assert_eq!(report.permission, PermissionStatus::Granted);
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    assert_eq!(report.output, 0.25);
+    assert_eq!(report.write_result, Some(Ok(())));
+    assert_eq!(trace.borrow().calls, [0.0, 0.25]);
+    assert_eq!(adapter.last_accepted_at(), Some(t(100)));
+    adapter.shutdown(t(200));
+}
+
+// H17 live_new_later_downgrade_refused ---------------------------------------
+
+#[test]
+fn h17_live_new_later_downgrade_refused() {
+    let (status, generations) = run_child("h17", &[]);
+    assert_success("h17", status);
+    assert_eq!(generations, [value(1, 1), value(1, 2)]);
+}
+
+fn child_h17() {
+    let (mut adapter, trace) = adapter(false, None);
+    let mut store = FaultStore::erased(0xFF);
+    let mut reserver = memory_reserver(&mut store);
+    let token = reserver.reserve().expect("reserve");
+    let g1 = token.generation();
+    announce(g1.get());
+    // A 1 s lease, renewed below.
+    let permission =
+        DriverPermission::reserved(binding(), lease(g1, 0, 1_000), token).expect("permission");
+    adapter.grant(permission, t(0)).expect("reserved grant");
+    let report = adapter
+        .port(ExecutionMode::Live, t(100))
+        .tick(Some(command(g1, 0, 100, 0.25)));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+
+    // An unreserved grant with a higher generation: refused, no driver call.
+    let higher = generation(value(2, 1));
+    assert!(higher > g1);
+    let calls = driver_calls(&trace);
+    assert_eq!(
+        adapter
+            .grant(unreserved(higher), t(200))
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::ReservationRequired
+    );
+    assert_eq!(driver_calls(&trace), calls);
+    // Renewal needs no token and makes no driver call.
+    adapter.renew(t(5_000), t(200)).expect("renew");
+    assert_eq!(driver_calls(&trace), calls);
+    // Still granted at g1: the refused generation installed nothing.
+    let report = adapter
+        .port(ExecutionMode::Live, t(300))
+        .tick(Some(command(higher, 0, 300, 0.9)));
+    assert_eq!(report.permission, PermissionStatus::Granted);
+    assert_eq!(report.generation, Some(g1));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Rejected(RejectReason::GenerationMismatch)
+    );
+    assert_eq!(report.output, 0.0);
+    // Past the original 1 s expiry, the renewed g1 lease accepts a command.
+    let report = adapter
+        .port(ExecutionMode::Live, t(1_500))
+        .tick(Some(command(g1, 1, 1_500, 0.25)));
+    assert_eq!(report.permission, PermissionStatus::Granted);
+    assert_eq!(report.generation, Some(g1));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    assert_eq!(report.output, 0.25);
+
+    // After revocation an unreserved grant is refused with no driver call.
+    let report = adapter.revoke(t(1_600));
+    assert_eq!(report.permission, PermissionStatus::Revoked);
+    assert_eq!(report.output, 0.0);
+    let calls = driver_calls(&trace);
+    assert_eq!(
+        adapter
+            .grant(unreserved(higher), t(1_700))
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::ReservationRequired
+    );
+    assert_eq!(driver_calls(&trace), calls);
+    assert!(adapter.requires_reserved_generations());
+    let report = adapter
+        .port(ExecutionMode::Live, t(1_800))
+        .tick(Some(command(higher, 0, 1_800, 0.9)));
+    assert_eq!(report.permission, PermissionStatus::Revoked);
+    assert_eq!(report.generation, Some(g1));
+    assert!(report.decision.is_none());
+    assert_eq!(report.output, 0.0);
+    assert_eq!(driver_calls(&trace), calls + 1);
+
+    // A newer reserved value from the committed window restores control.
+    let token = reserver.reserve_from_window().expect("window token");
+    let g2 = token.generation();
+    announce(g2.get());
+    adapter
+        .grant(reserved_permission(g2, token), t(2_000))
+        .expect("reserved regrant");
+    let report = adapter
+        .port(ExecutionMode::Live, t(2_100))
+        .tick(Some(command(g2, 0, 2_100, 0.25)));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    adapter.shutdown(t(2_200));
+}
+
+// H18 live_new_reused_or_mismatched_token_refused ----------------------------
+
+#[test]
+fn h18_live_new_reused_or_mismatched_token_refused() {
+    let (status, generations) = run_child("h18", &[]);
+    assert_success("h18", status);
+    assert_eq!(generations, [value(1, 2)]);
+}
+
+fn child_h18() {
+    let (mut adapter, trace) = adapter(false, None);
+    let mut store = FaultStore::erased(0xFF);
+    let mut reserver = memory_reserver(&mut store);
+    let older = reserver.reserve().expect("reserve");
+    let newer = reserver.reserve_from_window().expect("window token");
+    let (g_old, g_new) = (older.generation(), newer.generation());
+    assert!(g_new > g_old);
+    announce(g_new.get());
+    adapter
+        .grant(reserved_permission(g_new, newer), t(0))
+        .expect("grant the newer value");
+
+    // The older reserved value is a reused generation for this adapter.
+    let calls = driver_calls(&trace);
+    assert_eq!(
+        adapter
+            .grant(reserved_permission(g_old, older), t(1))
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::Session(SessionError::ReusedGeneration)
+    );
+    assert_eq!(driver_calls(&trace), calls);
+
+    // Tokens that do not match the permission are refused by
+    // `DriverPermission::reserved`, so no grant is reached.
+    let token = reserver.reserve_from_window().expect("window token");
+    let other = generation(token.generation().get() + 1);
+    assert_eq!(
+        DriverPermission::reserved(binding(), lease(other, 0, 60_000), token)
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::ReservationMismatch,
+        "generation"
+    );
+    let other_driver = ActuatorBinding::new(HOLDER, CAPABILITY, "driver/two", ExecutionMode::Live)
+        .expect("binding");
+    let simulation = binding_in(ExecutionMode::Simulation);
+    for (label, token_binding) in [("binding", &other_driver), ("simulation", &simulation)] {
+        // Epoch 2: the value is above g_new, so only the key mismatches.
+        let mut store = FaultStore::erased(0xFF);
+        let token = first_token(&mut store, token_binding, 2);
+        let g = token.generation();
+        assert!(g > g_new, "{label}");
+        assert_eq!(
+            DriverPermission::reserved(binding(), lease(g, 0, 60_000), token)
+                .map(|_| ())
+                .unwrap_err(),
+            PermissionError::ReservationMismatch,
+            "{label}"
+        );
+    }
+    assert_eq!(driver_calls(&trace), calls);
+
+    // Still granted at the newer value; the older value's traffic is rejected.
+    let report = adapter
+        .port(ExecutionMode::Live, t(100))
+        .tick(Some(command(g_old, 0, 100, 0.9)));
+    assert_eq!(report.generation, Some(g_new));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Rejected(RejectReason::GenerationMismatch)
+    );
+    assert_eq!(report.output, 0.0);
+    let report = adapter
+        .port(ExecutionMode::Live, t(200))
+        .tick(Some(command(g_new, 0, 200, 0.25)));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    adapter.shutdown(t(300));
+}
+
+// H19 live_new_failed_persistence_stays_safe ---------------------------------
+
+#[test]
+fn h19_live_new_failed_persistence_stays_safe() {
+    let (status, generations) = run_child("h19", &[]);
+    assert_success("h19", status);
+    assert!(generations.is_empty());
+}
+
+fn child_h19() {
+    let (mut adapter, trace) = adapter(false, None);
+    let mut store = FaultStore::erased(0xFF);
+    provisioned(&mut store, key(), 1);
+    // Open makes 2 reads; the first reserve reads both slots, then writes A.
+    let first_write = store.ops() + 4;
+    store.inject(first_write, Fault::WriteErr(Tear::Unchanged));
+    {
+        let mut reserver = open_reserver(&mut store, key(), unprotected(4));
+        let cause = PoisonCause::WriteFailed(Slot::A);
+        assert_eq!(reserve_error(&mut reserver), ReserveError::Uncertain(cause));
+        assert_eq!(
+            reserver.reserve_from_window().map(|t| t.generation()),
+            Err(ReserveError::Poisoned(cause))
+        );
+    }
+    assert_eq!(store.applied(), 1);
+
+    // No token: the adapter stays Missing and writes only its safe output.
+    assert_eq!(driver_calls(&trace), 0);
+    let first = generation(value(1, 1));
+    let report = adapter
+        .port(ExecutionMode::Live, t(0))
+        .tick(Some(command(first, 0, 0, 0.25)));
+    assert_eq!(report.permission, PermissionStatus::Missing);
+    assert!(report.decision.is_none());
+    assert_eq!(report.generation, None);
+    assert_eq!(report.output, 0.0);
+    assert_eq!(trace.borrow().calls, [0.0]);
+
+    // An unreserved fallback grant for the value that was not reserved is
+    // refused with no driver call.
+    assert_eq!(
+        adapter
+            .grant(unreserved(first), t(10))
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::ReservationRequired
+    );
+    assert_eq!(driver_calls(&trace), 1);
+    assert_eq!(adapter.binding_count(), 0);
+    let report = adapter
+        .port(ExecutionMode::Live, t(20))
+        .tick(Some(command(first, 0, 20, 0.25)));
+    assert_eq!(report.permission, PermissionStatus::Missing);
+    assert_eq!(report.output, 0.0);
+    assert_eq!(trace.borrow().calls, [0.0, 0.0]);
+    assert_eq!(adapter.last_accepted_at(), None);
+    adapter.shutdown(t(30));
+}
+
+// H22 live_new_non_finite_commands -------------------------------------------
+
+#[test]
+fn h22_live_new_non_finite_commands() {
+    let (status, generations) = run_child("h22", &[]);
+    assert_success("h22", status);
+    assert_eq!(generations, [value(1, 1)]);
+}
+
+fn child_h22() {
+    let (mut adapter, trace) = adapter(false, None);
+    let mut store = FaultStore::erased(0xFF);
+    let token = first_token(&mut store, &binding(), 1);
+    let g1 = token.generation();
+    announce(g1.get());
+    adapter
+        .grant(reserved_permission(g1, token), t(0))
+        .expect("reserved grant");
+    let report = adapter
+        .port(ExecutionMode::Live, t(100))
+        .tick(Some(command(g1, 0, 100, 0.25)));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    assert_eq!(report.output, 0.25);
+
+    // The gate rejects a non-finite value (NonFiniteCommand) and writes the safe
+    // output at once; the previous 0.25 is not held and the sequence is unused.
+    for (i, v) in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY]
+        .into_iter()
+        .enumerate()
+    {
+        let ms = 200 + 100 * i as i128;
+        let calls = driver_calls(&trace);
+        let report = adapter
+            .port(ExecutionMode::Live, t(ms))
+            .tick(Some(command(g1, 1, ms, v)));
+        assert_eq!(report.permission, PermissionStatus::Granted, "{v}");
+        let decision = report.decision.expect("evaluated");
+        assert_eq!(
+            decision.outcome,
+            Outcome::Rejected(RejectReason::NonFiniteCommand),
+            "{v}"
+        );
+        assert_eq!(decision.applied, 0.0, "{v}");
+        assert_eq!(report.output, 0.0, "{v}");
+        assert_eq!(report.write_result, Some(Ok(())), "{v}");
+        assert_eq!(driver_calls(&trace), calls + 1, "{v}");
+        assert_eq!(trace.borrow().calls.last(), Some(&0.0), "{v}");
+        assert_eq!(adapter.last_accepted_at(), Some(t(100)), "{v}");
+    }
+    // Sequence 1 was not consumed by the rejected values.
+    let report = adapter
+        .port(ExecutionMode::Live, t(500))
+        .tick(Some(command(g1, 1, 500, 0.25)));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    assert_eq!(trace.borrow().calls, [0.0, 0.25, 0.0, 0.0, 0.0, 0.25]);
+    assert!(trace.borrow().calls.iter().all(|v| v.is_finite()));
+    adapter.shutdown(t(600));
+}
+
+// H23 offline_compatibility_path ---------------------------------------------
+
+#[test]
+fn h23_offline_compatibility_path() {
+    let (status, generations) = run_child("h23", &[]);
+    assert_success("h23", status);
+    assert_eq!(generations, [value(2, 1), value(2, 1)]);
+}
+
+fn child_h23() {
+    for mode in [ExecutionMode::Simulation, ExecutionMode::Replay] {
+        // `new`: unreserved permissions until the first reserved grant.
+        assert!(!mode.requires_reserved_generations());
+        let (mut adapter, trace) = adapter_in(mode, false, None);
+        assert!(!adapter.requires_reserved_generations(), "{mode:?}");
+        let legacy = generation(value(1, 1));
+        let report = adapter
+            .grant(unreserved_in(mode, legacy), at(mode, 0))
+            .expect("unreserved first grant");
+        assert_eq!(report.permission, PermissionStatus::Initialized, "{mode:?}");
+        assert_eq!(trace.borrow().calls, [0.0], "{mode:?}");
+        let report = adapter
+            .port(mode, at(mode, 100))
+            .tick(Some(command_in(mode, legacy, 0, 100, 0.25)));
+        assert_eq!(
+            report.decision.expect("evaluated").outcome,
+            Outcome::Accepted,
+            "{mode:?}"
+        );
+        assert_eq!(trace.borrow().calls, [0.0, 0.25], "{mode:?}");
+        assert!(!adapter.requires_reserved_generations(), "{mode:?}");
+
+        // A reserved grant keyed to this mode's binding latches the adapter.
+        let mut store = FaultStore::erased(0xFF);
+        let token = first_token(&mut store, &binding_in(mode), 2);
+        let g = token.generation();
+        assert!(g > legacy);
+        announce(g.get());
+        let report = adapter
+            .grant(reserved_permission_in(mode, g, token), at(mode, 200))
+            .expect("reserved grant");
+        assert_eq!(report.permission, PermissionStatus::Initialized, "{mode:?}");
+        assert!(adapter.requires_reserved_generations(), "{mode:?}");
+        let calls = driver_calls(&trace);
+        assert_eq!(
+            adapter
+                .grant(unreserved_in(mode, generation(value(3, 1))), at(mode, 300))
+                .map(|_| ())
+                .unwrap_err(),
+            PermissionError::ReservationRequired,
+            "{mode:?}"
+        );
+        assert_eq!(driver_calls(&trace), calls, "{mode:?}");
+        let report = adapter.port(mode, at(mode, 400)).tick(None);
+        assert_eq!(report.permission, PermissionStatus::Granted, "{mode:?}");
+        assert_eq!(report.generation, Some(g), "{mode:?}");
+        adapter.shutdown(at(mode, 500));
+
+        // `new_reserved` opts out of the compatibility path.
+        let (mut strict, trace) = adapter_in(mode, true, None);
+        assert!(strict.requires_reserved_generations(), "{mode:?}");
+        assert_eq!(
+            strict
+                .grant(unreserved_in(mode, legacy), at(mode, 0))
+                .map(|_| ())
+                .unwrap_err(),
+            PermissionError::ReservationRequired,
+            "{mode:?}"
+        );
+        assert_eq!(driver_calls(&trace), 0, "{mode:?}");
+        assert_eq!(strict.binding_count(), 0, "{mode:?}");
+        let report = strict
+            .port(mode, at(mode, 10))
+            .tick(Some(command_in(mode, legacy, 0, 10, 0.25)));
+        assert_eq!(report.permission, PermissionStatus::Missing, "{mode:?}");
+        assert_eq!(report.output, 0.0, "{mode:?}");
+        assert_eq!(trace.borrow().calls, [0.0], "{mode:?}");
+    }
+}
+
+// H24 live_new_precedence ----------------------------------------------------
+
+/// H11's precedence and check-order checks on a live `ActuatorAdapter::new`
+/// adapter.
+#[test]
+fn h24_live_new_precedence() {
+    let (status, generations) = run_child("h24", &[]);
+    assert_success("h24", status);
+    assert!(generations.is_empty());
 }

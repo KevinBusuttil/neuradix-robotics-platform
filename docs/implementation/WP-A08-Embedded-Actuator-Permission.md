@@ -141,7 +141,7 @@ WP-A04.4 (integrated, PR #24) adds one `bool` to the adapter and to
 measure, on thumbv6m, thumbv7em and riscv32imc: `GenerationReserver` with a
 zero-sized store 72 B and `ReservedGeneration` 48 B (asserted ≤ 128 B / ≤ 64 B).
 Static frame adjustments of the example's reserved startup chain are about
-1.8–1.9 KiB versus about 0.7–0.8 KiB for legacy `install` (see
+1.8–1.9 KiB versus about 0.7–0.8 KiB for legacy `install`, which M02.05 removed (see
 [WP-A04.4](WP-A04.4-Generation-Reservation.md)); board packages must size their
 startup stack from measurements, not estimates.
 
@@ -156,6 +156,11 @@ a reserved grant refuses later unreserved grants (one-way latch, a behaviour
 change for callers that mix grant types); and a non-default `provisioning`
 feature forwards to command-core and must never be enabled in actuator firmware.
 See [WP-A04.4](WP-A04.4-Generation-Reservation.md).
+
+[M02.05](WP-A04-Live-Reserved-Startup.md) changes `ActuatorAdapter::new` for live bindings: it refuses unreserved
+permissions from the first grant, with `ReservationRequired` and no driver call.
+Simulation and Replay adapters keep the latch behaviour as the offline compatibility
+path. The example firmware harness drops its unreserved `setup` and `install`.
 
 The original PR #22 change was additive. `CommandGate`, `PropulsionNode`, `EmbeddedComponent`, `Limits`,
 wire/codec formats, host `SafetyGate`/actuator APIs and graph identities are
@@ -195,7 +200,7 @@ dependencies, AVR GCC from Ubuntu packages.
 | Examples: minimal-depth-stream, auv-depth-sim, embedded-propulsion, guarded_actuator, resolved_identity, delayed_feedback, program_replay | Passed |
 | Independent no-default-features checks: time, command-core, embedded-transport, embedded-core, embedded-actuator-target | Passed |
 | MCU cross-compilation `tools/ci/mcu_actuator.sh`: thumbv6m-none-eabi, thumbv7em-none-eabihf, riscv32imc-unknown-none-elf (release) | Passed; no heap-allocator symbol references in time/command-core/embedded-core/target objects; negative control (a `Box` in a `no_std` rlib) is detected |
-| Monomorphized code size (object, not linked firmware), thumbv7em | `install` 730 B, `control_step` 164 B, `shutdown` 106 B, `setup` 96 B, `revoke` 72 B |
+| Monomorphized code size (object, not linked firmware), thumbv7em | `install` 730 B, `control_step` 164 B, `shutdown` 106 B, `setup` 96 B, `revoke` 72 B (`setup` and `install` were removed in M02.05) |
 | Actual ATmega328P codec ABI conformance (`avr` test, ignored by default) | 2 passed locally |
 | `cargo doc --workspace --no-deps` | Passed |
 
@@ -270,7 +275,8 @@ Manufacturing remains a future consumer and does not reorder this plan.
 That increment is now integrated (PR #24) in [WP-A04.4](WP-A04.4-Generation-Reservation.md).
 After it, the remaining A08 items are the graph-to-binding path (with B02/B07), a
 qualified board `ReservationStore` (B04/B05), board driver qualification, and a
-follow-up that makes reserved permissions mandatory for `ExecutionMode::Live`.
+follow-up that makes reserved permissions mandatory for `ExecutionMode::Live` (built
+in [M02.05](WP-A04-Live-Reserved-Startup.md)).
 
 **Since PR #22.** On 29 September 2026, WP-A02.1 to A02.5 merged the A02 items
 listed above. PRs #26 and #27 added the verified compact-channel manifest with

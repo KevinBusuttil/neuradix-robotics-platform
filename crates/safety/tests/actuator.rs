@@ -1,4 +1,15 @@
 //! Every scenario runs in a separately timed process to prevent CI hangs.
+//!
+//! The binding is live, so every accepted grant carries a reserved generation
+//! `value(epoch, counter) = (epoch << 64) | counter` from an in-memory
+//! reservation store; `configuration_and_capacity` checks that unreserved grants
+//! are refused.
+#[path = "../../command-core/tests/support/fault_store.rs"]
+mod support;
+
+use neuradix_safety::reservation::{
+    GenerationReserver, ReceiverId, ReservationKey, ReserverConfig, RollbackDefense,
+};
 use neuradix_safety::{
     AuthorityLease, Capability, CommandMeta, CommandPolicy, CommandRequest, Generation, Identity,
     Outcome, RejectReason, SessionConfig, SessionError, SharedTimeline, actuator::*,
@@ -6,10 +17,12 @@ use neuradix_safety::{
 use neuradix_time::{ClockDomain, Duration, Timestamp};
 use std::{
     cell::RefCell,
+    num::NonZeroU32,
     process::{Command, Stdio},
     rc::Rc,
     time::{Duration as WallDuration, Instant},
 };
+use support::{FaultStore, provisioned};
 #[derive(Default)]
 struct Trace {
     calls: Vec<f64>,
@@ -61,7 +74,50 @@ fn lease(g: u128) -> AuthorityLease {
         None,
     )
 }
+const RECEIVER: [u8; 16] = *b"neuradix-host-01";
+/// `(epoch << 64) | counter`: a value in the reserved generation space.
+const fn value(epoch: u64, counter: u64) -> u128 {
+    ((epoch as u128) << 64) | counter as u128
+}
+/// The first values a reserver provisioned at epoch 1 issues, in order.
+const G1: u128 = value(1, 1);
+const G2: u128 = value(1, 2);
+const G3: u128 = value(1, 3);
+type Reserver = GenerationReserver<FaultStore>;
+/// A reserver over a fresh in-memory store for `binding`, provisioned at `epoch`.
+fn reserver_for(binding: &ActuatorBinding, epoch: u64) -> Reserver {
+    let key = ReservationKey::new(
+        ReceiverId::new(RECEIVER).unwrap(),
+        binding.reservation_key(),
+    );
+    let mut store = FaultStore::erased(0xFF);
+    provisioned(&mut store, key, epoch);
+    let config = ReserverConfig::new(NonZeroU32::new(4).unwrap(), RollbackDefense::Unprotected);
+    GenerationReserver::open(store, key, config).unwrap()
+}
+/// Reserved permission for the next value `reserver` issues, and that value.
+fn next_permission(reserver: &mut Reserver) -> (DriverPermission, u128) {
+    let token = reserver.reserve().unwrap();
+    let g = token.generation().get();
+    (
+        DriverPermission::reserved(binding(), lease(g), token).unwrap(),
+        g,
+    )
+}
+/// Reserved permission for `g`, from its own freshly provisioned store. Separate
+/// stores can issue the same value again (like a restored store image), so only
+/// the adapter's generation check refuses a repeated value.
 fn permission(g: u128) -> DriverPermission {
+    let mut reserver = reserver_for(&binding(), (g >> 64) as u64);
+    let mut token = reserver.reserve().unwrap();
+    while token.generation().get() < g {
+        token = reserver.reserve().unwrap();
+    }
+    assert_eq!(token.generation().get(), g);
+    DriverPermission::reserved(binding(), lease(g), token).unwrap()
+}
+/// Unreserved permission: refused by a live adapter from its first grant.
+fn unreserved(g: u128) -> DriverPermission {
     DriverPermission::new(binding(), lease(g)).unwrap()
 }
 fn setup(rate: f64) -> (ActuatorAdapter<Driver>, Rc<RefCell<Trace>>) {
@@ -136,27 +192,27 @@ fn actuator_child() {
     match name.as_str() {
         "permission_and_actual_driver" => {
             let (mut a, trace) = setup(10.0);
-            let mut r = req(1, 0, 0, 0.8);
+            let mut r = req(G1, 0, 0, 0.8);
             r.holder = Identity::new("safety");
             assert_eq!(
                 tick(&mut a, 0, Some(r)).permission,
                 PermissionStatus::Missing
             );
             assert_eq!(trace.borrow().calls, [0.0]);
-            a.grant(permission(1), t(0)).unwrap();
-            let r = tick(&mut a, 100, Some(req(1, 0, 100, 0.8)));
+            a.grant(permission(G1), t(0)).unwrap();
+            let r = tick(&mut a, 100, Some(req(G1, 0, 100, 0.8)));
             assert_eq!(r.decision.unwrap().outcome, Outcome::Accepted);
             assert_eq!(r.write_result, Some(Ok(())));
             assert_eq!(r.binding, binding());
-            assert_eq!(r.generation, Generation::new(1));
+            assert_eq!(r.generation, Generation::new(G1));
             assert_eq!(trace.borrow().calls.last(), Some(&0.8));
-            let mut r = req(1, 1, 110, 0.9);
+            let mut r = req(G1, 1, 110, 0.9);
             r.holder = Identity::new("safety");
             assert_eq!(
                 tick(&mut a, 110, Some(r)).decision.unwrap().outcome,
                 Outcome::Rejected(RejectReason::UnknownBinding)
             );
-            let mut r = req(1, 1, 120, 0.9);
+            let mut r = req(G1, 1, 120, 0.9);
             r.capability = Capability::new("other");
             assert_eq!(tick(&mut a, 120, Some(r)).output, 0.0);
             assert_eq!(a.last_accepted_at(), Some(t(100)));
@@ -170,21 +226,21 @@ fn actuator_child() {
         }
         "mode_and_untrusted_input" => {
             let (mut a, trace) = setup(10.0);
-            a.grant(permission(1), t(0)).unwrap();
+            a.grant(permission(G1), t(0)).unwrap();
             for mode in [ExecutionMode::Simulation, ExecutionMode::Replay] {
-                let r = a.port(mode, t(10)).tick(Some(req(1, 0, 10, 1.0)));
+                let r = a.port(mode, t(10)).tick(Some(req(G1, 0, 10, 1.0)));
                 assert_eq!(r.permission, PermissionStatus::ModeMismatch);
                 assert!(r.decision.is_none());
             }
             assert!(a.last_accepted_at().is_none());
             assert!(trace.borrow().calls.iter().all(|v| *v == 0.0));
-            let mut r = req(1, 0, 10, 1.0);
+            let mut r = req(G1, 0, 10, 1.0);
             r.holder = Identity::new("x".repeat(129));
             assert_eq!(
                 tick(&mut a, 10, Some(r)).permission,
                 PermissionStatus::OversizedInput
             );
-            let mut r = req(1, 0, 20, 1.0);
+            let mut r = req(G1, 0, 20, 1.0);
             r.meta.source_at = Timestamp::new(ClockDomain::Replay, 0);
             assert_eq!(
                 tick(&mut a, 20, Some(r)).decision.unwrap().outcome,
@@ -192,7 +248,7 @@ fn actuator_child() {
             );
             // The same sequence is still usable: rejected traffic did not consume it.
             assert!(
-                !tick(&mut a, 30, Some(req(1, 0, 30, 0.1)))
+                !tick(&mut a, 30, Some(req(G1, 0, 30, 0.1)))
                     .decision
                     .unwrap()
                     .is_rejected()
@@ -250,60 +306,105 @@ fn actuator_child() {
             let wrong =
                 ActuatorBinding::new("wrong", "thrust", "driver/one", ExecutionMode::Live).unwrap();
             assert!(matches!(
-                DriverPermission::new(wrong, lease(1)),
+                DriverPermission::new(wrong, lease(G1)),
                 Err(PermissionError::BindingMismatch)
             ));
             let (mut a, trace) = setup(10.0);
-            a.grant(permission(1), t(0)).unwrap();
+            // A live adapter requires reserved permissions from construction: an
+            // unreserved first grant is refused with no driver call or lease slot.
+            assert!(a.requires_reserved_generations());
+            assert!(matches!(
+                a.grant(unreserved(G1), t(0)),
+                Err(PermissionError::ReservationRequired)
+            ));
+            assert!(trace.borrow().calls.is_empty());
+            assert_eq!(a.binding_count(), 0);
+            assert!(a.requires_reserved_generations());
+            a.grant(permission(G1), t(0)).unwrap();
             let wrong =
                 ActuatorBinding::new("controller", "thrust", "driver/two", ExecutionMode::Live)
                     .unwrap();
-            let grant = DriverPermission::new(wrong, lease(2)).unwrap();
+            let grant = DriverPermission::new(wrong.clone(), lease(G2)).unwrap();
+            assert!(matches!(
+                a.grant(grant, t(1)),
+                Err(PermissionError::BindingMismatch)
+            ));
+            // A reserved token for the other binding does not pass the binding check.
+            let token = reserver_for(&wrong, 2).reserve().unwrap();
+            let g = token.generation().get();
+            let grant = DriverPermission::reserved(wrong, lease(g), token).unwrap();
             assert!(matches!(
                 a.grant(grant, t(1)),
                 Err(PermissionError::BindingMismatch)
             ));
             for _ in 0..1000 {
                 assert!(matches!(
-                    a.grant(permission(1), t(1)),
+                    a.grant(permission(G1), t(1)),
                     Err(PermissionError::Session(SessionError::ReusedGeneration))
                 ));
             }
+            assert!(matches!(
+                a.grant(unreserved(G2), t(1)),
+                Err(PermissionError::ReservationRequired)
+            ));
             assert_eq!(trace.borrow().calls.len(), 1); // No allocation of new binding slots or I/O on rejected grants.
             assert_eq!(a.binding_count(), 1);
+            assert_eq!(
+                tick(&mut a, 2, None).generation,
+                Generation::new(G1),
+                "refused grants left the generation unchanged"
+            );
             let wrong_mode =
                 ActuatorBinding::new("controller", "thrust", "driver/one", ExecutionMode::Replay)
                     .unwrap();
             assert!(matches!(
-                DriverPermission::new(wrong_mode, lease(2)),
+                DriverPermission::new(wrong_mode, lease(G2)),
                 Err(PermissionError::ModeMismatch)
             ));
         }
         "replacement_revocation_and_renewal" => {
+            // One open reserver issues every generation this scenario activates,
+            // including the one for the adapter rebuilt below. The rebuild is
+            // in-process and the reserver stays open; cross-process restarts with
+            // a reopened store are covered by H10 and H20 in `reservation.rs`.
+            let mut reservations = reserver_for(&binding(), 1);
             let (mut a, trace) = setup(1.0);
-            a.grant(permission(1), t(0)).unwrap();
-            assert_eq!(tick(&mut a, 100, Some(req(1, 0, 100, 1.0))).output, 0.1);
+            let (p1, g1) = next_permission(&mut reservations);
+            assert_eq!(g1, G1);
+            a.grant(p1, t(0)).unwrap();
+            assert_eq!(tick(&mut a, 100, Some(req(g1, 0, 100, 1.0))).output, 0.1);
             a.renew(t(2000), t(100)).unwrap();
-            assert_eq!(tick(&mut a, 100, Some(req(1, 1, 100, 1.0))).output, 0.1);
+            assert_eq!(tick(&mut a, 100, Some(req(g1, 1, 100, 1.0))).output, 0.1);
             let r = a.revoke(t(110));
             assert_eq!(r.output, 0.0);
             assert_eq!(trace.borrow().calls.last(), Some(&0.0));
+            let n = trace.borrow().calls.len();
             assert_eq!(a.renew(t(3000), t(120)), Err(PermissionError::NotGranted));
-            assert!(a.grant(permission(1), t(120)).is_err());
-            a.grant(permission(2), t(120)).unwrap();
+            // The revoked generation, issued again by another store, is refused.
+            assert!(matches!(
+                a.grant(permission(g1), t(120)),
+                Err(PermissionError::Session(SessionError::ReusedGeneration))
+            ));
+            assert_eq!(trace.borrow().calls.len(), n);
+            let (p2, g2) = next_permission(&mut reservations);
+            a.grant(p2, t(120)).unwrap();
             assert_eq!(
-                tick(&mut a, 130, Some(req(1, 2, 130, 1.0)))
+                tick(&mut a, 130, Some(req(g1, 2, 130, 1.0)))
                     .decision
                     .unwrap()
                     .outcome,
                 Outcome::Rejected(RejectReason::GenerationMismatch)
             );
-            assert!((tick(&mut a, 140, Some(req(2, 0, 140, 1.0))).output - 0.01).abs() < 1e-15);
-            // Restart requires a trusted non-reused generation; old delayed traffic fails.
+            assert!((tick(&mut a, 140, Some(req(g2, 0, 140, 1.0))).output - 0.01).abs() < 1e-15);
+            // Reconstruction requires a trusted non-reused generation: the rebuilt
+            // adapter gets a newer value from the same reserver; old delayed traffic
+            // fails.
             let (mut b, _) = setup(10.0);
-            b.grant(permission(3), t(150)).unwrap();
+            let (p3, g3) = next_permission(&mut reservations);
+            assert_eq!((g2, g3), (G2, G3));
+            b.grant(p3, t(150)).unwrap();
             assert_eq!(
-                tick(&mut b, 160, Some(req(2, 10, 160, 1.0)))
+                tick(&mut b, 160, Some(req(g2, 10, 160, 1.0)))
                     .decision
                     .unwrap()
                     .outcome,
@@ -325,45 +426,48 @@ fn actuator_child() {
                 ),
             ] {
                 let (mut a, trace) = setup(10.0);
-                a.grant(permission(1), first).unwrap();
+                a.grant(permission(G1), first).unwrap();
                 let r = a.port(ExecutionMode::Live, bad).tick(None);
                 assert_eq!(r.decision.unwrap().outcome, Outcome::Rejected(expected));
+                let n = trace.borrow().calls.len();
                 assert!(matches!(
-                    a.grant(permission(2), t(200)),
+                    a.grant(permission(G2), t(200)),
                     Err(PermissionError::Session(
                         SessionError::InvalidEvaluationTime
                     ))
                 ));
+                assert_eq!(trace.borrow().calls.len(), n);
                 let r = a.revoke(t(200));
                 assert_eq!(r.evaluation_fault, Some(expected));
+                assert_eq!(r.generation, Generation::new(G1));
                 assert!(trace.borrow().calls.iter().all(|v| *v == 0.0));
             }
         }
         "expiry_and_rejected_liveness" => {
             // Old source time cannot authorize a command at the captured runtime expiry.
             let (mut expired, _) = setup(10.0);
-            expired.grant(permission(1), t(0)).unwrap();
+            expired.grant(permission(G1), t(0)).unwrap();
             let report = expired
                 .port(ExecutionMode::Live, t(1000))
-                .tick(Some(req(1, 0, 500, 1.0)));
+                .tick(Some(req(G1, 0, 500, 1.0)));
             assert_eq!(
                 report.decision.unwrap().outcome,
                 Outcome::Rejected(RejectReason::LeaseExpired)
             );
 
             let (mut a, _) = setup(10.0);
-            a.grant(permission(1), t(0)).unwrap();
-            tick(&mut a, 100, Some(req(1, 0, 100, 1.0)));
+            a.grant(permission(G1), t(0)).unwrap();
+            tick(&mut a, 100, Some(req(G1, 0, 100, 1.0)));
             let r = tick(&mut a, 200, None);
             assert!(!r.decision.unwrap().is_rejected());
             assert_eq!(
                 tick(&mut a, 201, None).decision.unwrap().outcome,
                 Outcome::Rejected(RejectReason::WatchdogExpired)
             );
-            tick(&mut a, 210, Some(req(1, 1, 210, 1.0)));
+            tick(&mut a, 210, Some(req(G1, 1, 210, 1.0)));
             for n in 211..220 {
                 assert!(
-                    tick(&mut a, n, Some(req(1, 1, 210, 1.0)))
+                    tick(&mut a, n, Some(req(G1, 1, 210, 1.0)))
                         .decision
                         .unwrap()
                         .is_rejected()
@@ -374,7 +478,7 @@ fn actuator_child() {
                 tick(&mut a, 311, None).decision.unwrap().outcome,
                 Outcome::Rejected(RejectReason::WatchdogExpired)
             );
-            let mut r = req(1, 2, 400, 1.0);
+            let mut r = req(G1, 2, 400, 1.0);
             r.meta.deadline = t(410);
             tick(&mut a, 400, Some(r));
             assert_eq!(
@@ -382,7 +486,7 @@ fn actuator_child() {
                 Outcome::Rejected(RejectReason::DeadlineExpired)
             );
             assert_eq!(
-                tick(&mut a, 1000, Some(req(1, 3, 1000, 1.0)))
+                tick(&mut a, 1000, Some(req(G1, 3, 1000, 1.0)))
                     .decision
                     .unwrap()
                     .outcome,
@@ -391,46 +495,48 @@ fn actuator_child() {
         }
         "failure_and_shutdown" => {
             let (mut a, trace) = setup(10.0);
-            a.grant(permission(1), t(0)).unwrap();
+            a.grant(permission(G1), t(0)).unwrap();
             trace.borrow_mut().failures = vec![2, 3];
-            let r = tick(&mut a, 100, Some(req(1, 0, 100, 1.0)));
+            let r = tick(&mut a, 100, Some(req(G1, 0, 100, 1.0)));
             assert_eq!(r.write_result, Some(Err(DriverError::UnknownOutcome)));
             assert_eq!(r.fallback_result, Some(Err(DriverError::UnknownOutcome)));
             assert_eq!(trace.borrow().calls, [0.0, 1.0, 0.0]);
             assert_eq!(a.driver_fault(), Some(DriverError::UnknownOutcome));
             assert!(matches!(
-                a.grant(permission(2), t(100)),
+                a.grant(permission(G2), t(100)),
                 Err(PermissionError::DriverFault)
             ));
-            let r = tick(&mut a, 110, Some(req(1, 1, 110, 1.0)));
+            assert_eq!(trace.borrow().calls.len(), 3);
+            let r = tick(&mut a, 110, Some(req(G1, 1, 110, 1.0)));
             assert_eq!(r.permission, PermissionStatus::DriverFault);
             assert_eq!(r.output, 0.0);
+            assert_eq!(r.generation, Generation::new(G1));
             assert_eq!(a.last_accepted_at(), Some(t(100)));
             a.shutdown(t(120));
             let n = trace.borrow().calls.len();
             assert_eq!(a.shutdown(t(120)).write_result, None);
             assert_eq!(
-                tick(&mut a, 130, Some(req(1, 2, 130, 1.0))).permission,
+                tick(&mut a, 130, Some(req(G1, 2, 130, 1.0))).permission,
                 PermissionStatus::Shutdown
             );
             assert!(matches!(
-                a.grant(permission(2), t(140)),
+                a.grant(permission(G2), t(140)),
                 Err(PermissionError::Shutdown)
             ));
             drop(a);
             assert_eq!(trace.borrow().calls.len(), n);
             let (mut a, trace) = setup(10.0);
             trace.borrow_mut().failures = vec![1];
-            let r = a.grant(permission(1), t(0)).unwrap();
+            let r = a.grant(permission(G1), t(0)).unwrap();
             assert_eq!(r.fallback_result, Some(Ok(())));
             assert!(a.driver_fault().is_some());
         }
         "numeric_limits_and_recovery" => {
             let (mut a, trace) = setup(1.0);
-            a.grant(permission(1), t(0)).unwrap();
-            assert_eq!(tick(&mut a, 0, Some(req(1, 0, 0, 1.0))).output, 0.0);
+            a.grant(permission(G1), t(0)).unwrap();
+            assert_eq!(tick(&mut a, 0, Some(req(G1, 0, 0, 1.0))).output, 0.0);
             assert_eq!(
-                tick(&mut a, 100, Some(req(1, 1, 100, f64::MAX))).output,
+                tick(&mut a, 100, Some(req(G1, 1, 100, f64::MAX))).output,
                 0.1
             );
             for (i, v) in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY]
@@ -438,11 +544,16 @@ fn actuator_child() {
                 .enumerate()
             {
                 assert_eq!(
-                    tick(&mut a, 101 + i as i128, Some(req(1, 2, 101 + i as i128, v))).output,
+                    tick(
+                        &mut a,
+                        101 + i as i128,
+                        Some(req(G1, 2, 101 + i as i128, v))
+                    )
+                    .output,
                     0.0
                 );
             }
-            assert!((tick(&mut a, 203, Some(req(1, 2, 203, -1.0))).output + 0.1).abs() < 1e-15);
+            assert!((tick(&mut a, 203, Some(req(G1, 2, 203, -1.0))).output + 0.1).abs() < 1e-15);
             assert!(
                 trace
                     .borrow()
@@ -451,12 +562,12 @@ fn actuator_child() {
                     .all(|v| v.is_finite() && v.abs() <= 1.0)
             );
             let (mut a, _) = setup(0.0);
-            a.grant(permission(1), t(0)).unwrap();
-            assert_eq!(tick(&mut a, 100, Some(req(1, 0, 100, 1.0))).output, 0.0);
+            a.grant(permission(G1), t(0)).unwrap();
+            assert_eq!(tick(&mut a, 100, Some(req(G1, 0, 100, 1.0))).output, 0.0);
             let (mut a, _) = setup(f64::MAX);
-            a.grant(permission(1), t(0)).unwrap();
+            a.grant(permission(G1), t(0)).unwrap();
             assert!(
-                tick(&mut a, 100, Some(req(1, 0, 100, 1.0)))
+                tick(&mut a, 100, Some(req(G1, 0, 100, 1.0)))
                     .output
                     .is_finite()
             );
@@ -464,14 +575,17 @@ fn actuator_child() {
         "independent_local_control" => {
             let (mut failed, trace) = setup(10.0);
             trace.borrow_mut().failures = vec![1, 2];
-            failed.grant(permission(1), t(0)).unwrap();
+            failed.grant(permission(G1), t(0)).unwrap();
             let (mut local, trace) = setup(10.0);
-            local.grant(permission(1), t(0)).unwrap();
+            local.grant(permission(G1), t(0)).unwrap();
             assert_eq!(
-                tick(&mut failed, 100, Some(req(1, 0, 100, 1.0))).permission,
+                tick(&mut failed, 100, Some(req(G1, 0, 100, 1.0))).permission,
                 PermissionStatus::DriverFault
             );
-            assert_eq!(tick(&mut local, 100, Some(req(1, 0, 100, 0.5))).output, 0.5);
+            assert_eq!(
+                tick(&mut local, 100, Some(req(G1, 0, 100, 0.5))).output,
+                0.5
+            );
             assert_eq!(tick(&mut local, 201, None).output, 0.0);
             assert_eq!(trace.borrow().calls, [0.0, 0.5, 0.0]);
         }

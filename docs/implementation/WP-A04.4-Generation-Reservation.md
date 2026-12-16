@@ -74,7 +74,7 @@ metadata still only echoes a `Generation`.
 | `provision`, `ProvisionGuards` (feature `provisioning`) | Out-of-band epoch installation; never erases; refusals write nothing |
 | `record::{decode, crc32}`; `record::{encode, seal}` (feature `provisioning`) | Inspection is always available; record encoders are provisioning/test tooling only, so firmware cannot link a helper that fabricates records |
 | `DriverPermission::reserved`, `is_reserved` (both boundaries) | Token-backed permission; `ReservationMismatch` for another binding key or generation |
-| `ActuatorAdapter::new_reserved`, `requires_reserved_generations` | Strict adapter; one-way latch after the first reserved grant on a legacy adapter |
+| `ActuatorAdapter::new_reserved`, `requires_reserved_generations` | Strict adapter; one-way latch after the first reserved grant on a legacy adapter. Since [M02.05](WP-A04-Live-Reserved-Startup.md), a live `new` adapter is strict from construction and the latch applies to Simulation and Replay adapters only |
 | `ActuatorBinding::reservation_key` | `BindingKey::numeric` (embedded) or `BindingKey::named` (host) |
 | `FileReservationStore` (Unix) | Linux host store |
 
@@ -225,7 +225,9 @@ poisons permanently and issues nothing. Only then is `n` returned.
   maintenance.
 - **Topology.** Reservation is local to the receiver that owns the gate and its
   store. Storage-less or remote receivers are unsupported; they stay on legacy
-  `new()` with the WP-A04.2 obligation documented as theirs.
+  `new()` with the WP-A04.2 obligation documented as theirs. Since [M02.05](WP-A04-Live-Reserved-Startup.md) a live
+  adapter has no unreserved path, so such receivers are unsupported in Live; they
+  supply a C1–C8 store or run in Simulation or Replay.
 
 ## Wear and sizing
 
@@ -302,8 +304,8 @@ test pins the unsafe behaviour.
 | Counter or `u128::MAX` exhaustion | DET `Exhausted`; never wraps | R12 |
 | Token for another binding/mode/generation | DET `ReservationMismatch` | E3–E5, H11 |
 | Token from another receiver with the same binding | OBL | E23 CHAR |
-| Unreserved permission to strict/latched adapter | DET `ReservationRequired`, 0 driver calls | E1, E6, E19, H11 |
-| Legacy grant ≥ 2^64 blocks lower reserved grant | CHAR; migrate with `prior_high_water`/witness | E21, R26 |
+| Unreserved permission to strict/latched adapter | DET `ReservationRequired`, 0 driver calls | E1, E6, E19, H11; for every live adapter since [M02.05](WP-A04-Live-Reserved-Startup.md) |
+| Legacy grant ≥ 2^64 blocks lower reserved grant | CHAR; migrate with `prior_high_water`/witness. Since [M02.05](WP-A04-Live-Reserved-Startup.md) only on Simulation and Replay adapters; a live adapter refuses the legacy grant | E21, R26 |
 | Host directory replaced after open | DET, poisoned, nothing written to the replacement | H14, S5 |
 | Boot code auto-provisioning | Firmware cannot link `provision` or `record::encode`/`seal` (CI symbol gate; the resolved-feature gate refuses `provisioning` in the firmware graph); hand-writing records from the documented format and host tooling remain review obligations (OBL) | MCU gates |
 | Reset/brown-out loop | AVAIL (wear-out), residual risk | — |
@@ -370,7 +372,7 @@ and key). Monomorphized code (object symbol sizes): `reserve_and_install`
 Static frame adjustments (`sub sp`/`push`, not measured stack use): the example's
 reserved startup chain `reserve_and_install` → `grant_reserved` → `grant` is about
 1.87 KiB (thumbv6m), 1.78 KiB (thumbv7em) and 1.79 KiB (riscv32imc), versus about
-0.7–0.8 KiB for the legacy `install` chain; the reserver itself fits in the
+0.7–0.8 KiB for the legacy `install` chain (removed from the example in [M02.05](WP-A04-Live-Reserved-Startup.md)); the reserver itself fits in the
 ~0.4 KiB `open_reserver`/`reserve_and_install` frames. Board packages must size
 startup stacks from their own measurements. No physical stack, timing or commit
 latency is measured.
@@ -415,7 +417,7 @@ estimate because the design's stride and timeline give about 5×10^3 cases.
   implementations and qualification (B04/B05), breaking enforcement of reserved
   permissions for `ExecutionMode::Live`, host `SafetyGate`/`LeaseTable`
   multi-binding wiring, a receiver-wide key, remote/gateway reservation, a
-  provisioning CLI and registry.
+  provisioning CLI and registry. The live enforcement is built in [M02.05](WP-A04-Live-Reserved-Startup.md).
 - Not claimed: hardware support, board storage or execution; physical safe
   response; stack, timing or commit-latency figures; durability of
   `VolatileTestSlots` or any store violating C1–C8; rollback detection within an
@@ -425,7 +427,9 @@ estimate because the design's stride and timeline give about 5×10^3 cases.
   the two slots are not firmware banks and wired reflash is covered by C8.
 - Enforcement is opt-in (`new_reserved`, or the latch after the first reserved
   grant); legacy `new` adapters and direct `SafetyGate`/`LeaseTable`/`CommandGate`/
-  `PropulsionNode` users are not enforced.
+  `PropulsionNode` users are not enforced. Since [M02.05](WP-A04-Live-Reserved-Startup.md), live `new` adapters are
+  enforced from the first grant; Simulation and Replay `new` adapters and the
+  direct gate users are still not.
 - This closes only "no allocator is supplied": WP-A08 remaining item 2 becomes
   partial (a board store remains), and ACC-05 reboot/epoch evidence exists at
   software level only.
@@ -449,7 +453,7 @@ items were:
 - **A07/ACC-07** — closed-loop replay evidence.
 - **A08** — graph-to-binding through trusted setup (with B02/B07), the board
   store, board driver qualification, and a follow-up making reserved permissions
-  mandatory for `ExecutionMode::Live`.
+  mandatory for `ExecutionMode::Live` (built in [M02.05](WP-A04-Live-Reserved-Startup.md)).
 
 The next task recommended at PR #24 (Gate A, software-only) was WP-A02's
 transport binding and compact-ID collision handling with a recording migration

@@ -15,7 +15,9 @@
 //! informational; existing raw driver integrations must migrate explicitly.
 //! Live startup reserves each generation durably before activation through
 //! [`reservation::GenerationReserver`] (with [`reservation::FileReservationStore`]
-//! on Unix hosts) and grants it via `actuator::DriverPermission::reserved`.
+//! on Unix hosts) and grants it via `actuator::DriverPermission::reserved`; a live
+//! adapter refuses any other permission from its first grant. Simulation and
+//! replay adapters keep unreserved permissions as the offline compatibility path.
 //!
 //! Both host and embedded gates share allocation-free command validity checks.
 //! FDIR and recorded command-lineage inspection are available; independent

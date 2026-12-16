@@ -175,9 +175,10 @@ pub struct DriverPermission {
 }
 impl DriverPermission {
     /// Trusted setup only: verify lease holder/capability and the mode's timeline.
-    /// The generation is NOT proven reserved: use [`DriverPermission::reserved`]
-    /// for live startup. Adapters built with [`ActuatorAdapter::new_reserved`], or
-    /// that already accepted a reserved grant, refuse permissions made here.
+    /// The generation is NOT proven reserved, so a live adapter refuses every
+    /// permission made here: live startup uses [`DriverPermission::reserved`].
+    /// Simulation and replay adapters from [`ActuatorAdapter::new`] accept it until
+    /// their first reserved grant; [`ActuatorAdapter::new_reserved`] never does.
     pub fn new(binding: ActuatorBinding, lease: AuthorityLease) -> Result<Self, PermissionError> {
         if lease.holder() != binding.holder() || lease.capability() != binding.capability() {
             return Err(PermissionError::BindingMismatch);
@@ -331,15 +332,27 @@ pub struct ActuatorAdapter<D: ActuatorDriver> {
     status: PermissionStatus,
     driver_fault: Option<DriverError>,
     generation: Option<Generation>,
-    /// Set by `new_reserved` or by the first successful reserved grant; never cleared.
+    /// Set at construction for a live binding or by `new_reserved`, otherwise by
+    /// the first successful reserved grant; never cleared.
     reservations_required: bool,
 }
 impl<D: ActuatorDriver> ActuatorAdapter<D> {
     /// Take exclusive driver ownership after validating its endpoint and mode.
     /// No I/O occurs here; setup must grant or tick to establish the safe output
-    /// before enabling ingress. Reconstruction needs a durably newer generation:
-    /// live startup uses [`ActuatorAdapter::new_reserved`] with a token from
-    /// `neuradix_safety::reservation`.
+    /// before enabling ingress.
+    ///
+    /// The binding's mode decides the reservation rule
+    /// ([`ExecutionMode::requires_reserved_generations`]):
+    ///
+    /// - [`ExecutionMode::Live`]: every grant, including the first, must carry a
+    ///   permission made by [`DriverPermission::reserved`] with a token from
+    ///   `neuradix_safety::reservation`. An unreserved permission is refused with
+    ///   [`PermissionError::ReservationRequired`] and no driver call. There is no
+    ///   unreserved live path.
+    /// - [`ExecutionMode::Simulation`] and [`ExecutionMode::Replay`]: the offline
+    ///   compatibility path. Unreserved permissions from [`DriverPermission::new`]
+    ///   are accepted until the first successful reserved grant, which latches the
+    ///   adapter to reserved permissions for the rest of its life.
     pub fn new(config: ActuatorConfig, driver: D) -> Result<Self, PermissionError> {
         if driver.endpoint() != config.binding.driver {
             return Err(PermissionError::BindingMismatch);
@@ -349,6 +362,7 @@ impl<D: ActuatorDriver> ActuatorAdapter<D> {
         }
         let gate = SafetyGate::new(LeaseTable::new(), config.constraints.to_vec(), config.safe)
             .expect("validated config");
+        let reservations_required = config.binding.mode.requires_reserved_generations();
         Ok(Self {
             binding: config.binding,
             driver,
@@ -357,19 +371,21 @@ impl<D: ActuatorDriver> ActuatorAdapter<D> {
             status: PermissionStatus::Missing,
             driver_fault: None,
             generation: None,
-            reservations_required: false,
+            reservations_required,
         })
     }
     /// Like [`new`](Self::new) (same checks, no I/O), but every grant must carry
-    /// a permission made by [`DriverPermission::reserved`]. No API relaxes this.
-    /// Use it for live startup.
+    /// a permission made by [`DriverPermission::reserved`], in every mode. No API
+    /// relaxes this. For a live binding it is the same as `new`; for a simulation
+    /// or replay binding it opts out of the offline compatibility path.
     pub fn new_reserved(config: ActuatorConfig, driver: D) -> Result<Self, PermissionError> {
         let mut adapter = Self::new(config, driver)?;
         adapter.reservations_required = true;
         Ok(adapter)
     }
-    /// Whether unreserved permissions are refused: true for `new_reserved`, or
-    /// after the first successful reserved grant (a one-way latch).
+    /// Whether unreserved permissions are refused: true from construction for a
+    /// live binding or `new_reserved`, otherwise after the first successful
+    /// reserved grant (a one-way latch).
     pub fn requires_reserved_generations(&self) -> bool {
         self.reservations_required
     }

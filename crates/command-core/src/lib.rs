@@ -66,6 +66,23 @@ impl ExecutionMode {
             Self::Replay => ClockDomain::Replay,
         }
     }
+
+    /// Whether an actuator adapter in this mode needs a reserved generation from
+    /// its very first grant.
+    ///
+    /// `Live` returns `true`: a host or embedded adapter built for a live binding
+    /// refuses every permission that does not carry a
+    /// [`reservation::ReservedGeneration`], including its first one, with no driver
+    /// call. `Simulation` and `Replay` return `false`: they are the explicit offline
+    /// compatibility path, where unreserved permissions are accepted until the first
+    /// reserved grant latches the adapter. The match is exhaustive, so a new mode
+    /// must choose its rule here.
+    pub const fn requires_reserved_generations(self) -> bool {
+        match self {
+            Self::Live => true,
+            Self::Simulation | Self::Replay => false,
+        }
+    }
 }
 
 /// Trusted declaration of a shared reference clock and epoch.
