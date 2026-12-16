@@ -8,10 +8,12 @@ by `generate.py --memory`, and NEURADIX the CLI binary for the UI-query runs.
 Budgets are declared here, before measurement. Every run records its workload,
 mode, outcome, peak resident memory and budget in MCAP_MEMORY_EVIDENCE.
 
-- An importer success must reproduce the independent generator's message
-  count, per-channel counts and message digest (expected.json), so no message
-  is lost silently. The CLI reports counts, not payloads, so a CLI success is
-  checked by its record count and per-channel counts.
+- An importer success on a representative workload must reproduce the
+  independent generator's message count, per-channel counts and message digest
+  (expected.json), so no message is lost silently. The three unchanged M02.08
+  runs have no digest file and are checked for exit status and peak only. The
+  CLI reports counts, not payloads, so a CLI success is checked by its record
+  count and per-channel counts.
 - A refusal must exit 1 with the named error and print no RESULT line; the
   example's bounded-reject and decoded-reject modes assert the error
   themselves and exit 0.
@@ -217,11 +219,12 @@ def vendor_abort(output, record_cap):
 
 def sweep(label, argv, workload, caps, refusal, start, abort_below=0, must_succeed=(),
           cli_run=False):
-    """Every cap at or above start ends in a correct success or an explicit refusal.
+    """Every cap at or above abort_below ends in a correct success or an explicit refusal.
 
-    Below abort_below, and only there, an infallible allocation no larger than
-    the record cap (the vendor parser's read buffer, the lz4 crate's frame
-    buffers) may abort the process; the outcome is recorded.
+    From start to below abort_below, and only there, an infallible allocation
+    no larger than the record cap plus 64 KiB (the vendor parser's read buffer,
+    the lz4 crate's frame buffers) may abort the process; the outcome is
+    recorded.
     """
     outcomes = {}
     for mib in caps:
@@ -253,8 +256,10 @@ def sweep(label, argv, workload, caps, refusal, start, abort_below=0, must_succe
 
 
 # The importer's start-up floor: an empty input is a prompt explicit error.
-# The vendor parser's read buffer grows up to the record cap (2 MiB here)
-# without a fallible reservation, so for these workloads a cap up to 3 MiB
+# The vendor parser's read buffer grows by doubling, without a fallible
+# reservation, while a record larger than any before it is read, so its
+# allocation can approach twice that record (2 MiB records here); for these
+# workloads a cap up to 3 MiB
 # above the start-up floor may abort there; from that point on an abort fails
 # the check.
 floor = floor_mib([binary, "stream", "/dev/null"], lambda code: code == 1)

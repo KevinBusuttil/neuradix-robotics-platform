@@ -3,14 +3,16 @@
 //!
 //! A budgeted global allocator refuses any allocation that would take this
 //! process's live heap more than a set amount above where it stood when the
-//! budget was armed, and records the peak. Each fallible reservation must then
-//! fail with an [`std::io::ErrorKind::OutOfMemory`] I/O error and return
-//! nothing partial: the archive's payload and index copies and its message and
-//! auxiliary lists, a decoded LZ4 chunk, a new schema's data and the legacy
-//! projection's record list. A message index and a repeated schema are never
-//! copied beyond what is kept. Other allocations are still infallible (the
-//! vendor parser's read buffer and parsed records, the `lz4` crate's decoder
-//! buffer, and this crate's definition and metadata maps): each ceiling here
+//! budget was armed, and records the peak. The tests refuse the archive's
+//! payload copies and message list, a decoded LZ4 chunk, a new schema's data
+//! and the legacy projection's record list: each must fail with an
+//! [`std::io::ErrorKind::OutOfMemory`] I/O error and return nothing partial.
+//! The archive's index copies and auxiliary list use the same fallible helpers
+//! but are not refused separately here. A message index and a repeated schema
+//! are never copied beyond what is kept. Other allocations are still
+//! infallible (the vendor parser's read buffer and parsed records, the `lz4`
+//! crate's decoder buffer, this crate's definition and metadata maps, and the
+//! projection's manifest parse and channel maps): each ceiling here
 //! leaves room for them, because refusing one aborts the process. They are
 //! residuals in WP-A06-MCAP-Exchange-Qualification.md. Workloads are built
 //! before the budget is armed, and the tests run one at a time because the
@@ -128,7 +130,7 @@ fn out_of_memory<T>(result: neuradix_record::Result<T>) -> bool {
 }
 
 #[test]
-fn constrained_memory_is_an_explicit_refusal() {
+fn an_archive_over_budget_is_refused_while_streaming_completes() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let input = workload();
     let limits = McapImportLimits::default()

@@ -52,8 +52,9 @@ importing child using Linux `/usr/bin/time`, excluding fixture generation. Each
 child has a 30-second timeout; the CI wrapper adds an outer timeout. Budgets: 64 MiB
 peak RSS for streaming and its refusals and 192 MiB for 128 MiB materialization;
 streaming growth between workloads must be at most 12 MiB. Every importer success
-must reproduce the generator's digest, and every CLI success its record and
-per-channel counts. The script then sweeps address-space caps
+on a representative workload must reproduce the generator's digest (the three
+unchanged M02.08 runs are checked for exit status and peak only), and every CLI
+success its record and per-channel counts. The script then sweeps address-space caps
 (`RLIMIT_AS`) and, with `--cli NEURADIX`, measures the CLI's MCAP queries (96 MiB
 for a refusal at the default import limits). Within 3 MiB of each binary's
 measured start-up floor, and only there, an abort by an infallible allocation no

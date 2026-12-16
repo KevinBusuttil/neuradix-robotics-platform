@@ -3,7 +3,9 @@
 //! `stream` and `archive` print one `RESULT` JSON line with the message count,
 //! per-channel counts and the SHA-256 message digest that `generate.py`
 //! computes independently (`<HIQQQ>` fields, then the data, in file order).
-//! Refusal modes print the error and exit non-zero.
+//! `stream` and `archive` print a refusal's error and exit non-zero;
+//! `bounded-reject` and `decoded-reject` assert the expected error, print it
+//! and exit 0.
 use neuradix_record::{McapArchive, McapEventKind, McapImportLimits, import_mcap};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

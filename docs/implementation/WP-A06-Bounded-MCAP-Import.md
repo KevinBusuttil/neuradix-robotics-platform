@@ -110,8 +110,11 @@ Lengths are checked before parser allocation and before chunk allocation.
 Counters and offsets use checked arithmetic or are dominated by a validated
 smaller count. The input consumes at most its budget plus one EOF probe byte.
 Parser insertion requests are capped; actual reads are at most 64 KiB. Parser
-record scratch and vector capacity can exceed a single read size, bounded by
-the record cap. LZ4 has native bounded block/context scratch in addition to the
+record scratch and vector capacity can exceed a single read size. The vendor
+read buffer grows by doubling while a record larger than any before it is
+read, so its allocation can approach twice that record and exceed the record
+cap: M02.09 measured a 2,098,784-byte request for a 1.8 MB record under the
+importer example's 2 MiB (2,097,152-byte) cap. LZ4 has native bounded block/context scratch in addition to the
 decoded chunk. The adapter does not advertise its logical counters as exact RSS.
 
 Since M02.09 ([exchange qualification](WP-A06-MCAP-Exchange-Qualification.md), in

@@ -10,10 +10,11 @@ or the independent generator wrote, never against Neuradix's own reading:
   again through the public streaming API (`roundtrip`). The independent reader
   must find the source's profile, schemas, channels, metadata and every
   message, in order, with valid data and summary CRCs. The unsupported ZSTD
-  fixture is refused with no output. A sink that fails after N bytes never
-  yields a file the independent reader accepts, except at N equal to the whole
-  file, where the bytes are complete but the final flush failed: the export
-  reports the failure and the caller must discard the file.
+  fixture is refused with no output. The export's sink fails after N bytes
+  for 440 sampled N. For each of the 438 below the export's length the
+  independent reader must reject the partial file; at N equal to the length
+  the bytes are complete but the final flush failed, the export reports the
+  failure and the caller must discard the file; one N beyond it succeeds.
 - With --workloads (the directory `generate.py --memory` wrote): the 128 MiB
   representative round trip, the output-cap refusal and two failed
   finalisations, each with its peak RSS within 64 MiB. The independent
