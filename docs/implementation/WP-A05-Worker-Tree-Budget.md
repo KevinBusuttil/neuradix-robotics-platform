@@ -151,27 +151,38 @@ provided.
 
 Local values are from this host (Linux 6.18.44, 4 CPUs, HZ=250, no swap, hybrid cgroup v1/v2 with
 the memory controller on v1, so CPU only): the 17 delegated scenarios run as `nobody` five times on
-the final tree, each run passing all 17. CI values, and the memory scenarios, are recorded in
+the final tree, each run passing all 17. CI values are from the two runs of the `python-tree-budget`
+job on `4c4a534` (PR #48, one push run and one pull-request run), each passing all 24 ignored tests
+once. Both runners were GitHub-hosted Ubuntu 24.04 with 4 CPUs, HZ=1000, systemd 255 and a pure
+cgroup v2 mount with `memory_recursiveprot`. One ran Linux 7.0.0-1018-aws with 3 GiB of zram swap,
+the other Linux 7.0.0-1020-azure with a 3 GiB swap file; a memory budget sets the leaf's
+`memory.swap.max` to 0 on both. Details are in
 [Delivery-Status, M02.07](Delivery-Status.md#m0207--wp-a05--bound-extension-resource-use-as-a-group).
 
-| Quantity | Local | How |
-|---|---|---|
-| Accuracy of `cpu.stat` against each process's own `getrusage` (worker, two children and a setsid double-fork orphan, about 1.23 s in all) | +7.0 to +8.8 ms | `descendant_cpu_aggregated`; the excess is fork and exit work the oracle cannot see |
-| CPU overshoot of a 1 s budget, 2 burners, during a request | 7.8 to 22.6 ms at detection; 12.5 to 27.5 ms in the final sample after cleanup | `cpu_budget_enforced_during_request`; the request returned after 0.50 to 0.51 s of a 10 s timeout, cleanup included |
-| During the handshake | 1.7 to 21.7 ms | `cpu_budget_enforced_during_launch`; launch refused after 0.52 to 0.55 s |
-| Idle, polled every 50 ms | 6.6 to 26.4 ms | `cpu_budget_detected_at_idle_poll` |
-| The worker closes stdout the moment its leaf reaches the budget | 0.3 to 6.1 ms; reported as the budget every time | `cpu_budget_attributed_at_closed_stdout` |
-| The tree exceeds its budget, then the worker exits with no supervision call in between | 1.23 s measured at the next poll; reported as the budget | `cpu_budget_attributed_at_exit` |
-| Python start-up charged to the leaf | 18.5 to 21.5 ms | last handshake sample |
-| Shutdown of a tree with setsid escapees, nested children and a fork churn of up to 200 | 2.6 to 4.3 ms, leaf removed | `escaped_and_churning_descendants_killed` |
-| Shutdown; drop | 2.6 to 4.0 ms; 1.3 to 2.6 ms | `shutdown_and_drop_remove_leaf` |
-| Total wait, cleanup included, under a 300 ms total with a 100 ms reserve | blocked stdin and hang 201.4 to 202.5 ms; flood and closed stdout 2.4 to 3.0 ms | `bounded_io_failures_under_tree` |
-| Local control cadence (5 ms) during attach, enforcement and cleanup | largest gap 5.2 to 6.6 ms; 103 to 105 ticks | `local_control_continues_under_tree_enforcement` |
-| Attach (one cgroup migration) | 7 to 20 ms | design probe on this host; counted inside the handshake |
-| One `cpu.stat` read | 0.4 to 12 µs | design probe on this host |
+| Quantity | Local (5 runs) | CI (2 runs) | How |
+|---|---|---|---|
+| Accuracy of `cpu.stat` against each process's own `getrusage` (worker, two children and a setsid double-fork orphan, about 1.23 s in all) | +7.0 to +8.8 ms | +8.4 to +9.1 ms | `descendant_cpu_aggregated`; the excess is fork and exit work the oracle cannot see |
+| CPU overshoot of a 1 s budget, 2 burners, during a request | 7.8 to 22.6 ms at detection; 12.5 to 27.5 ms in the final sample after cleanup; returned after 0.50 to 0.51 s | 5.1 to 14.7 ms at detection; 8.4 to 16.6 ms final; returned after 0.49 to 0.50 s | `cpu_budget_enforced_during_request`, under a 10 s timeout, cleanup included |
+| During the handshake | 1.7 to 21.7 ms; launch refused after 0.52 to 0.55 s | 17.8 to 21.7 ms; refused after 0.52 to 0.53 s | `cpu_budget_enforced_during_launch` |
+| Idle, polled every 50 ms | 6.6 to 26.4 ms | 20.5 to 27.4 ms | `cpu_budget_detected_at_idle_poll` |
+| The worker closes stdout the moment its leaf reaches the budget | 0.3 to 6.1 ms; reported as the budget every time | 1.6 to 1.9 ms; reported as the budget | `cpu_budget_attributed_at_closed_stdout` |
+| The tree exceeds its budget, then the worker exits with no supervision call in between | 1.23 s measured at the next poll; reported as the budget | 1.23 s; reported as the budget | `cpu_budget_attributed_at_exit` |
+| Python start-up charged to the leaf | 18.5 to 21.5 ms | 10.3 to 21.1 ms | last handshake sample |
+| Shutdown of a tree with setsid escapees, nested children and a fork churn of up to 200 | 2.6 to 4.3 ms, leaf removed | 3.4 to 3.7 ms, leaf removed | `escaped_and_churning_descendants_killed` |
+| Shutdown; drop | 2.6 to 4.0 ms; 1.3 to 2.6 ms | 3.4 to 4.0 ms; 1.2 to 2.3 ms | `shutdown_and_drop_remove_leaf` |
+| Total wait, cleanup included, under a 300 ms total with a 100 ms reserve | blocked stdin and hang 201.4 to 202.5 ms; flood and closed stdout 2.4 to 3.0 ms | blocked stdin and hang 201.3 ms; flood and closed stdout 2.2 to 2.3 ms | `bounded_io_failures_under_tree` |
+| Local control cadence (5 ms) during attach, enforcement and cleanup | largest gap 5.2 to 6.6 ms; 103 to 105 ticks | largest gap 5.1 to 5.2 ms; 103 ticks | `local_control_continues_under_tree_enforcement` |
+| Attach (one cgroup migration) | 7 to 20 ms | not measured | design probe on this host; counted inside the handshake |
+| One `cpu.stat` read | 0.4 to 12 µs | not measured | design probe on this host |
 
-Memory measurements (peak against the limit, OOM attribution, cleanup time per GiB freed) need the
-memory controller on cgroup v2 and run only in CI.
+Memory needs the memory controller on cgroup v2, so these values come from CI only:
+
+| Quantity | CI (2 runs) | How |
+|---|---|---|
+| A 64 MiB budget; two children touch 40 MiB each | The kernel's group OOM kill took the whole leaf, the worker and its two children (`oom_kill` read 4), and the supervisor reported the memory budget 24.8 to 41.7 ms after the request. The peak was exactly 64 MiB (67,108,864 bytes), never above; 2 limit events | `memory_budget_exceeded_kills_tree` |
+| A 64 MiB limit on the leaf's parent and a 256 MiB budget; two children touch 50 MiB each | Reported as a plain worker exit (`WorkerExited`), not as the budget, after 41.7 ms: the leaf's own limit events 0, `oom_kill` read 4 | `ancestor_memory_limit_not_attributed` |
+| A budget of 128 MiB plus 100 bytes; one child touches 32 MiB | Applied as 128 MiB, rounded down to the page. Peak and current 42.0 MiB (44,040,192 bytes, Python included), no limit event; shutdown 3.3 to 3.4 ms, leaf removed | `memory_within_budget_measured` |
+| Cleanup of four children holding 256 MiB each (1.02 GiB charged) | 19.1 to 25.2 ms from shutdown to the leaf's removal, within the 100 ms cleanup reserve; removed, not deferred | `large_tree_cleanup_measured` |
 
 ## Compatibility
 
@@ -206,8 +217,9 @@ unchanged.
   Only the leaf's own `oom` event is attributed to the budget. The kernel's group OOM kill skips
   tasks with `oom_score_adj` -1000; the supervisor kills them through `cgroup.kill` when it retires
   the session.
-- **Cleanup time grows with memory freed**; a large tree can be `Deferred` past the reserve, and
-  its admission slot stays held until the leaf is removed.
+- **Cleanup time grows with memory freed** (19 to 25 ms for about 1 GiB on the CI runners); a
+  larger tree, or a slower host, can be `Deferred` past the reserve, and its admission slot stays
+  held until the leaf is removed.
 - **A sub-cgroup made by the worker** (after raising its limit) makes removal busy: the leaf stays
   `Deferred`, holding its slot, until the sub-cgroup is removed. There is no recursive removal.
 - **A supervisor pulled into the leaf** is never killed: cleanup reports `SupervisorInside` and the
