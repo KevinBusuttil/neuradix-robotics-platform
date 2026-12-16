@@ -48,9 +48,11 @@ A new host crate, `neuradix-actuator-binding`, joins three inputs. None confers 
 
 The trusted path is:
 
-1. `ReviewedDeployment::new` checks the identity format (a resolved `v2` or `v3` identity only; a
-   declared identity does not cover schemas or layouts), at most 64 actuators, the name grammar of
-   `ActuatorBinding` and that no target, driver endpoint or hardware identity appears twice.
+1. `ReviewedActuator::new` and `PermittedDriver::new` check the name grammar of `ActuatorBinding`
+   for the source, target, driver endpoint and hardware identity, and `ReviewedActuator::new` the
+   port bound. `ReviewedDeployment::new` then checks the identity format (a resolved `v2` or `v3`
+   identity only; a declared identity does not cover schemas or layouts), at most 64 actuators and
+   that no target, driver endpoint or hardware identity appears twice.
 2. `ReviewedDeployment::bind(report)` is all or nothing. It refuses an unresolved report
    (`NotResolved`), a resolved identity other than the pinned one (`DeploymentChanged`) and a
    reviewed actuator that matches no declared path by source, target and contract reference
@@ -101,7 +103,7 @@ makes no driver write with a requested value.
 | | A report without a registry, or an invalid graph | `NotResolved` | same, and `label_only_claim_confers_nothing` |
 | A substituted destination is refused | A driver for another endpoint | `Permission(BindingMismatch)` | `substituted_destination_is_refused` |
 | | A driver for another device, or two reviewed actuators with swapped drivers | `HardwareMismatch` | same |
-| | A review naming another target, the reversed direction, another source (with or without the safety label), another port version or spelling, or a non-actuator target | `PathNotDeclared` | same |
+| | A review naming another target, the reversed direction, another source (a component without the safety role, an undeclared name such as `Safety`, or a second component with the role `safety` and no edge into the target), another port version or spelling, or a non-actuator target | `PathNotDeclared` | same |
 | | A token reserved for another actuator's binding | `Permission(ReservationMismatch)` | same |
 | | A token for this binding from another receiver's store | `ReceiverMismatch` | same |
 | | A second edge from the reviewed source into the reviewed target on an unversioned reference, a padded spelling or another version of the same contract | `AmbiguousPath`; an edge on another contract stays unreviewed and the reviewed edge binds | same |
@@ -135,9 +137,10 @@ invalid rather than leaving its edge out of the paths.
 - The workspace gains one package. The architecture test gives it a rule (`graph`, `safety`, `time`),
   refuses any package, examples included, that depends on it by any dependency kind unless listed
   (none is), and checks that the simulation, recording, runtime and studio crates cannot reach it or
-  `safety` through the rules at any depth. The CLI, which hosts the replay commands, and the
-  simulation example may use `safety` directly; for them the adapter's mode and reservation checks,
-  not the dependency rules, keep simulated and replayed inputs off a live driver.
+  `safety` through the rules at any depth. The CLI, which hosts the replay commands, and the example
+  packages may use `safety` directly: the simulation, record-and-replay and Python worker examples
+  do, and the rules check no other example dependency. For them the adapter's mode and reservation
+  checks, not the dependency rules, keep simulated and replayed inputs off a live driver.
 
 ## Trust assumptions and residuals
 

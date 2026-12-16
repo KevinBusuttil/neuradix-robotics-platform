@@ -417,7 +417,7 @@ estimate because the design's stride and timeline give about 5×10^3 cases.
   implementations and qualification (B04/B05), breaking enforcement of reserved
   permissions for `ExecutionMode::Live`, host `SafetyGate`/`LeaseTable`
   multi-binding wiring, a receiver-wide key, remote/gateway reservation, a
-  provisioning CLI and registry. The live enforcement is built in [M02.05](WP-A04-Live-Reserved-Startup.md).
+  provisioning CLI and registry. The live enforcement is integrated in [M02.05](WP-A04-Live-Reserved-Startup.md) (PR #46, `da84f66`).
 - Not claimed: hardware support, board storage or execution; physical safe
   response; stack, timing or commit-latency figures; durability of
   `VolatileTestSlots` or any store violating C1–C8; rollback detection within an
@@ -451,9 +451,11 @@ items were:
   containment.
 - **A06/ACC-08** — broader interchange and scale qualification.
 - **A07/ACC-07** — closed-loop replay evidence.
-- **A08** — graph-to-binding through trusted setup (with B02/B07), the board
-  store, board driver qualification, and a follow-up making reserved permissions
-  mandatory for `ExecutionMode::Live` (built in [M02.05](WP-A04-Live-Reserved-Startup.md)).
+- **A08** — graph-to-binding through trusted setup (with B02/B07; the host
+  binding is built in [M02.06](WP-A08-Graph-Bound-Authority.md)), the board store
+  and board driver qualification. The follow-up making reserved permissions
+  mandatory for `ExecutionMode::Live` is integrated in
+  [M02.05](WP-A04-Live-Reserved-Startup.md) (PR #46, `da84f66`).
 
 The next task recommended at PR #24 (Gate A, software-only) was WP-A02's
 transport binding and compact-ID collision handling with a recording migration

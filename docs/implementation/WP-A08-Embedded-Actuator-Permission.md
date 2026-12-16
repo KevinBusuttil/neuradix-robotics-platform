@@ -285,9 +285,9 @@ Manufacturing remains a future consumer and does not reorder this plan.
 That increment is now integrated (PR #24) in [WP-A04.4](WP-A04.4-Generation-Reservation.md).
 After it, the remaining A08 items are the graph-to-binding path (with B02/B07;
 the host binding is built in [M02.06](WP-A08-Graph-Bound-Authority.md)), a
-qualified board `ReservationStore` (B04/B05), board driver qualification, and a
-follow-up that makes reserved permissions mandatory for `ExecutionMode::Live` (built
-in [M02.05](WP-A04-Live-Reserved-Startup.md)).
+qualified board `ReservationStore` (B04/B05) and board driver qualification. The
+follow-up that makes reserved permissions mandatory for `ExecutionMode::Live` is
+integrated in [M02.05](WP-A04-Live-Reserved-Startup.md) (PR #46, `da84f66`).
 
 **Since PR #22.** On 29 September 2026, WP-A02.1 to A02.5 merged the A02 items
 listed above. PRs #26 and #27 added the verified compact-channel manifest with

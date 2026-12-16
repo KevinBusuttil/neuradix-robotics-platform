@@ -499,9 +499,10 @@ fn binding_child() {
                 assert!(calls.borrow().is_empty());
             }
             // A review naming an edge the graph does not declare: another target,
-            // the reversed direction, another source (a component with or without
-            // the safety label), another port version, or a target that is not an
-            // actuator. The whole review is refused.
+            // the reversed direction, another source (a component without the
+            // safety role, or `Safety`, which names no component), another port
+            // version, or a target that is not an actuator. The whole review is
+            // refused.
             for (source, target, port) in [
                 ("safety", "lateral", THRUST),
                 ("thruster", "safety", THRUST),
@@ -534,6 +535,34 @@ fn binding_child() {
                     BindingError::PathNotDeclared(target.to_owned())
                 );
             }
+            // A second component with the role `safety` and no edge into the
+            // thruster: its role does not make a review naming it as the source
+            // match a declared path.
+            let labelled = format!(
+                "{}    - from: planner\n      to: Safety\n      contract: io.neuradix.control/depth-setpoint@1.0.0\n",
+                edit(
+                    REFERENCE,
+                    "    # Vertical thruster actuator (hard-real-time).",
+                    "    - name: Safety\n      node: main\n      executionClass: deterministic\n      role: safety\n      requires: [io.neuradix.control/depth-setpoint@1.0.0]\n    # Vertical thruster actuator (hard-real-time).",
+                )
+            );
+            let graph = resolve(&labelled);
+            assert!(graph.is_valid(), "{:?}", graph.issues());
+            let entry = ReviewedActuator::new(
+                "Safety",
+                "thruster",
+                THRUST,
+                live,
+                permitted(DRIVER, HARDWARE),
+                limits(),
+            )
+            .unwrap();
+            let review =
+                ReviewedDeployment::new(graph.resolved_identity().unwrap(), vec![entry]).unwrap();
+            assert_eq!(
+                review.bind(&graph).unwrap_err(),
+                BindingError::PathNotDeclared("thruster".to_owned())
+            );
             // Two reviewed actuators: swapping their drivers is refused for both.
             let two = format!(
                 "{}    - from: safety\n      to: lateral\n      contract: {THRUST}\n",
