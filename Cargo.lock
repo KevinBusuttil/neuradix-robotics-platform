@@ -436,6 +436,7 @@ dependencies = [
  "neuradix-studio",
  "neuradix-testkit",
  "neuradix-time",
+ "nix",
  "serde",
  "serde_json",
  "serde_yaml",

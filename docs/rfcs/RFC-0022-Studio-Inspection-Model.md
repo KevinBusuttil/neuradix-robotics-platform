@@ -96,7 +96,10 @@ depends only on `neuradix-record` and `neuradix-time`.
 Inspection is read-only and pure, so it cannot affect a running system. Parsing
 still flows through the bounds-checked record readers; the query layer adds no
 new parsing. Overflow-safe timestamp handling means a crafted recording cannot
-crash an inspector.
+crash an inspector. Since M02.08 (in review, not integrated) the CLI loads a native recording
+under the RFC-0015 A06 read limits, and the timeline indexes the manifest once,
+so a manifest that lists a channel id many times costs one lookup per entry;
+each repeated entry reports the first entry's summary, as before.
 
 ## Compatibility implications
 

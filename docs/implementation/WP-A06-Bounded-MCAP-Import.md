@@ -160,7 +160,8 @@ larger inputs must opt into larger validated limits or streaming. Native `.nrec`
 and the buffered MCAP writer were unchanged by this increment. PR #15
 (`3e47e7f`) later replaced the buffered writer with the
 [bounded streaming writer](WP-A06-Bounded-MCAP-Writer.md) and its validated
-limits.
+limits. Native `.nrec` loading in the CLI is bounded by M02.08, in review and not
+integrated: see [bounded native reads](WP-A06-Bounded-Native-Read.md).
 
 CLI MCAP loading uses a File instead of whole-file `read_to_end`. `record inspect`
 supports generic archives, reports schema/encoding/metadata/raw-time semantics,

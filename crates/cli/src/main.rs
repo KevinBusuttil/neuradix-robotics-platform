@@ -16,8 +16,8 @@ use clap::Parser;
 
 use app::{AppError, Outcome};
 use cli::{
-    ChannelCommand, Cli, Command, ContractCommand, ExplainCommand, GraphCommand, RecordCommand,
-    ReplayCommand, StudioCommand,
+    ChannelCommand, Cli, Command, ContractCommand, ExplainCommand, GraphCommand, NativeLimitArgs,
+    RecordCommand, ReplayCommand, StudioCommand,
 };
 use envelope::CommandResult;
 use exit::ExitCode;
@@ -44,6 +44,13 @@ fn main() {
 
     println!("{}", render::render(&envelope, format));
     std::process::exit(code.code());
+}
+
+/// The native read bounds a recording command was given. The flags' ranges
+/// already keep both values valid; a failure here is reported as invalid use.
+fn native_limits(args: NativeLimitArgs) -> Result<neuradix_record::NativeReadLimits, AppError> {
+    neuradix_record::NativeReadLimits::new(args.max_input_bytes, args.max_records as usize)
+        .map_err(|e| AppError::message(ExitCode::InvalidUse, e.to_string()))
 }
 
 /// Route a parsed command to its application service, returning the dotted
@@ -74,12 +81,14 @@ fn dispatch(command: Command) -> (String, Result<Outcome, AppError>) {
             ),
         },
         Command::Record { command } => match command {
-            RecordCommand::Inspect { file } => {
-                ("record.inspect".to_owned(), app::record::inspect(&file))
-            }
-            RecordCommand::Export { file, out } => {
-                ("record.export".to_owned(), app::record::export(&file, &out))
-            }
+            RecordCommand::Inspect { file, limits } => (
+                "record.inspect".to_owned(),
+                native_limits(limits).and_then(|limits| app::record::inspect(&file, limits)),
+            ),
+            RecordCommand::Export { file, out, limits } => (
+                "record.export".to_owned(),
+                native_limits(limits).and_then(|limits| app::record::export(&file, &out, limits)),
+            ),
             RecordCommand::Migrate {
                 file,
                 provenance,
@@ -111,15 +120,18 @@ fn dispatch(command: Command) -> (String, Result<Outcome, AppError>) {
             ReplayCommand::Run {
                 file,
                 expect_digest,
+                limits,
             } => (
                 "replay.run".to_owned(),
-                app::record::replay_run(&file, expect_digest.as_deref()),
+                native_limits(limits).and_then(|limits| {
+                    app::record::replay_run(&file, expect_digest.as_deref(), limits)
+                }),
             ),
         },
         Command::Explain { command } => match command {
-            ExplainCommand::Command { file, at } => (
+            ExplainCommand::Command { file, at, limits } => (
                 "explain.command".to_owned(),
-                app::explain::command(&file, at),
+                native_limits(limits).and_then(|limits| app::explain::command(&file, at, limits)),
             ),
         },
         Command::Graph { command } => match command {
@@ -129,16 +141,19 @@ fn dispatch(command: Command) -> (String, Result<Outcome, AppError>) {
             ),
         },
         Command::Studio { command } => match command {
-            StudioCommand::Timeline { file } => {
-                ("studio.timeline".to_owned(), app::studio::timeline(&file))
-            }
+            StudioCommand::Timeline { file, limits } => (
+                "studio.timeline".to_owned(),
+                native_limits(limits).and_then(|limits| app::studio::timeline(&file, limits)),
+            ),
             StudioCommand::Series {
                 file,
                 field,
                 channel,
+                limits,
             } => (
                 "studio.series".to_owned(),
-                app::studio::series(&file, &field, channel),
+                native_limits(limits)
+                    .and_then(|limits| app::studio::series(&file, &field, channel, limits)),
             ),
         },
     }

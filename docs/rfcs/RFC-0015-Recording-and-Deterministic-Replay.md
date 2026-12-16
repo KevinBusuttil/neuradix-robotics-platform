@@ -153,3 +153,47 @@ compatible. A recording adapter must decode the selected input format and provid
 an explicit evaluation schedule without inventing clock relationships. General
 graph re-execution and closed-loop/counterfactual outcomes remain deferred.
 See [A07 policy, limits and evidence](../implementation/WP-A07-Program-Replay-Runner.md).
+
+## A06 bounded native read amendment (Proposed)
+
+- Status: Proposed in milestone step M02.08, not adopted. Proposed owner: Data/recording;
+  independent reviewer: Runtime/test. Adoption goes through design review; this amendment does not
+  approve itself. The code it describes is built and in review on a branch; it is not integrated.
+
+Every command that loads a recording (`record inspect`, `replay run`, `record export`,
+`explain command`, `studio timeline` and `studio series`) and `record migrate` read native input
+through one bounded path, `NativeRecording::from_file`, under `NativeReadLimits`:
+
+- at most 256 MiB of container bytes, 1,048,576 records and a 16 MiB manifest by default. The byte
+  and record caps are checked while reading and decoding, as in WP-A02.3; the manifest cap is new,
+  checked after the manifest's length is known to be present and before it is decoded, so a length
+  past the end of the input stays a `Truncated` error;
+- a regular file longer than the byte cap is refused from its size, before anything past the
+  caller's format probe is read; a pipe or other stream is refused one byte past the cap, so it
+  may cost the cap in memory first, as may any refusal found while decoding, a manifest over its
+  cap included;
+- a read buffer that cannot grow is an I/O out-of-memory error, not a limit, so an allocation
+  failure is never reported as a bad recording.
+
+`NativeRecording::from_bytes` keeps no limits, because its caller already holds the bytes. The CLI
+reads native input only through `from_file`, and a test fails if `from_bytes` or `from_reader` is
+used there. Native input is no longer rewound after its eight-byte probe, so it may come from a
+pipe; MCAP input still is rewound, so it still needs a seekable file.
+
+CLI policy: the six commands gain `--max-input-bytes` and `--max-records`, as `record migrate` has,
+which can only lower the defaults and apply to native input only; MCAP input keeps
+`McapImportLimits`. A native recording over a cap is refused with exit 1 and
+``invalid recording `<path>`: native recording <kind> limit exceeded (<limit>)``, where `<kind>` is
+`input bytes`, `records` or `manifest bytes`. Before this amendment the six commands read such a
+file whole. Library callers that need more call `NativeReadLimits::new` and
+`with_max_manifest_bytes`. A manifest that lists a channel id more than once costs one lookup per
+entry, and reports are unchanged: `studio timeline` repeats the first entry's summary for each
+repeated entry, and `record inspect` lists each entry as written. Where `explain command` used
+to panic on an instant its JSON report cannot hold (outside the signed or unsigned 64-bit range),
+it now gives exit 2 for `--at` and exit 1 for a chosen record; every earlier error is unchanged.
+
+Alternatives considered: a size check alone (a pipe or a growing file has no reliable size); a
+memory map (needs unsafe code, which the crates forbid, and a file truncated underneath faults);
+and streaming record decoding (the `Recording` trait hands out a slice of every record, so all
+records are held in any case). Details, measurements and residuals:
+[WP-A06 bounded native reads](../implementation/WP-A06-Bounded-Native-Read.md).

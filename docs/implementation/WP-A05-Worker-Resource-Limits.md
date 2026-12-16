@@ -230,7 +230,7 @@ open: durable startup/board integration, physical safe response and timing,
 stack/resource measurements require their own evidence. Host/kernel tests and
 AVR compilation are not physical hardware validation.
 
-M02.07 (in review, not integrated) adds an opt-in [aggregate budget for a worker's
+M02.07 (integrated on `main` at `40e1a4f`, PR #48) adds an opt-in [aggregate budget for a worker's
 process tree](WP-A05-Worker-Tree-Budget.md): a cgroup v2 leaf per launch, a
 supervisor-checked lifetime CPU budget, an optional kernel memory limit and
 whole-leaf cleanup that also kills setsid descendants still in the leaf. GPU limits,

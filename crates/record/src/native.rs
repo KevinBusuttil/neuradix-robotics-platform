@@ -20,6 +20,7 @@
 //! containers are intended to be added later behind the same reader/writer
 //! surface without changing recorded component code.
 
+use std::fs::File;
 use std::io::{Read, Write};
 
 use neuradix_time::{ClockDomain, Timestamp};
@@ -74,16 +75,21 @@ impl<W: Write> NativeRecordWriter<W> {
     }
 }
 
-/// Resource bounds for [`NativeRecording::from_reader`].
+/// Resource bounds for [`NativeRecording::from_reader`] and
+/// [`NativeRecording::from_file`].
 ///
 /// `max_bytes` caps the container bytes read (the whole file, including the
 /// manifest); the read buffer's capacity never exceeds `max_bytes + 1`.
 /// `max_records` caps the decoded record count, which bounds per-record
 /// overhead independently of payload bytes (an empty record is 31 bytes on disk).
+/// `max_manifest_bytes` caps the JSON manifest, which bounds the channel and
+/// software entries a recording can declare and so the work and output that
+/// scale with them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeReadLimits {
     max_bytes: u64,
     max_records: usize,
+    max_manifest_bytes: u32,
 }
 
 impl NativeReadLimits {
@@ -91,9 +97,14 @@ impl NativeReadLimits {
     pub const DEFAULT_MAX_BYTES: u64 = 256 << 20;
     /// Default record cap: 1 Mi records.
     pub const DEFAULT_MAX_RECORDS: usize = 1 << 20;
+    /// Default manifest byte cap: 16 MiB, a sixteenth of the default container
+    /// cap. Decoding a manifest costs a few times its size in memory, and the
+    /// reports built from it grow with its channel count.
+    pub const DEFAULT_MAX_MANIFEST_BYTES: u32 = 16 << 20;
 
     /// Validated limits; both must be non-zero, and `max_bytes + 1` (the
-    /// one-byte overflow sentinel) must fit `usize`.
+    /// one-byte overflow sentinel) must fit `usize`. The manifest cap is
+    /// [`Self::DEFAULT_MAX_MANIFEST_BYTES`].
     pub fn new(max_bytes: u64, max_records: usize) -> Result<Self> {
         let sentinel = max_bytes
             .checked_add(1)
@@ -107,6 +118,19 @@ impl NativeReadLimits {
         Ok(Self {
             max_bytes,
             max_records,
+            max_manifest_bytes: Self::DEFAULT_MAX_MANIFEST_BYTES,
+        })
+    }
+
+    /// The same limits with a different manifest byte cap, which must be
+    /// non-zero.
+    pub fn with_max_manifest_bytes(self, max_manifest_bytes: u32) -> Result<Self> {
+        if max_manifest_bytes == 0 {
+            return Err(RecordError::InvalidReadLimit("max_manifest_bytes"));
+        }
+        Ok(Self {
+            max_manifest_bytes,
+            ..self
         })
     }
 
@@ -119,6 +143,11 @@ impl NativeReadLimits {
     pub fn max_records(&self) -> usize {
         self.max_records
     }
+
+    /// Manifest byte cap.
+    pub fn max_manifest_bytes(&self) -> u32 {
+        self.max_manifest_bytes
+    }
 }
 
 impl Default for NativeReadLimits {
@@ -126,6 +155,7 @@ impl Default for NativeReadLimits {
         Self {
             max_bytes: Self::DEFAULT_MAX_BYTES,
             max_records: Self::DEFAULT_MAX_RECORDS,
+            max_manifest_bytes: Self::DEFAULT_MAX_MANIFEST_BYTES,
         }
     }
 }
@@ -139,16 +169,40 @@ pub struct NativeRecording {
 
 impl NativeRecording {
     /// Parse a recording from its byte representation (no resource limits:
-    /// the caller already holds the bytes).
+    /// the caller already holds the bytes). Use [`Self::from_file`] or
+    /// [`Self::from_reader`] for input that is not already in memory.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        Self::parse(bytes, usize::MAX)
+        Self::parse(bytes, usize::MAX, usize::MAX)
+    }
+
+    /// Read and parse a recording from an open file under explicit limits.
+    ///
+    /// `probe` holds the bytes the caller has already read from the start of
+    /// `file` to identify its format (it may be empty), and `file` must be
+    /// positioned just after them. If `file` is a regular file longer than
+    /// `max_bytes`, it is refused from its metadata before anything more is
+    /// read, with the same error the streaming bound gives. Any other file, such
+    /// as a pipe or a terminal, is read under the bounds of
+    /// [`Self::from_reader`], which also stay in force if a regular file grows
+    /// after the check.
+    pub fn from_file(file: File, probe: &[u8], limits: NativeReadLimits) -> Result<Self> {
+        let metadata = file.metadata()?;
+        if metadata.is_file() && metadata.len() > limits.max_bytes {
+            return Err(RecordError::ReadLimit {
+                kind: "input bytes",
+                limit: limits.max_bytes,
+            });
+        }
+        Self::from_reader(std::io::Cursor::new(probe).chain(file), limits)
     }
 
     /// Read and parse a recording under explicit limits. Bytes are read in
     /// chunks into a buffer whose capacity never exceeds `max_bytes + 1`; input
-    /// longer than `max_bytes` or with more than `max_records` records is
-    /// rejected. The read buffer is released before this returns, so the
-    /// caller holds only the decoded recording.
+    /// longer than `max_bytes`, with more than `max_records` records or with a
+    /// manifest longer than `max_manifest_bytes` is rejected. If the buffer
+    /// cannot be grown, the read fails with an [`std::io::ErrorKind::OutOfMemory`]
+    /// I/O error rather than a limit. The read buffer is released before this
+    /// returns, so the caller holds only the decoded recording.
     pub fn from_reader(mut reader: impl Read, limits: NativeReadLimits) -> Result<Self> {
         let cap = limits.max_bytes as usize + 1;
         let mut bytes: Vec<u8> = Vec::new();
@@ -163,12 +217,9 @@ impl NativeRecording {
             };
             if bytes.len() + n > bytes.capacity() {
                 let target = (bytes.capacity().max(n) * 2).max(bytes.len() + n).min(cap);
-                bytes.try_reserve_exact(target - bytes.len()).map_err(|_| {
-                    RecordError::ReadLimit {
-                        kind: "input bytes",
-                        limit: limits.max_bytes,
-                    }
-                })?;
+                bytes
+                    .try_reserve_exact(target - bytes.len())
+                    .map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
             }
             bytes.extend_from_slice(&chunk[..n]);
             if bytes.len() == cap {
@@ -178,10 +229,14 @@ impl NativeRecording {
                 });
             }
         }
-        Self::parse(&bytes, limits.max_records)
+        Self::parse(
+            &bytes,
+            limits.max_records,
+            limits.max_manifest_bytes as usize,
+        )
     }
 
-    fn parse(bytes: &[u8], max_records: usize) -> Result<Self> {
+    fn parse(bytes: &[u8], max_records: usize, max_manifest_bytes: usize) -> Result<Self> {
         let mut cursor = Cursor::new(bytes);
 
         if cursor.take(MAGIC.len())? != MAGIC {
@@ -193,7 +248,15 @@ impl NativeRecording {
         }
 
         let manifest_len = cursor.u32()? as usize;
+        // A length past the end of the input stays a truncation; a manifest
+        // that is present but over the cap is refused before it is decoded.
         let manifest_bytes = cursor.take(manifest_len)?;
+        if manifest_len > max_manifest_bytes {
+            return Err(RecordError::ReadLimit {
+                kind: "manifest bytes",
+                limit: max_manifest_bytes as u64,
+            });
+        }
         let manifest: RecordingManifest =
             serde_json::from_slice(manifest_bytes).map_err(RecordError::Manifest)?;
 

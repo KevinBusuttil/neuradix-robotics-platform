@@ -47,6 +47,34 @@ destination or input; 3 contract invalid or unsupported; 4 binding, manifest or
 bindings-mismatch failure; 1 I/O, limits or publication. See the
 [tooling evidence](implementation/WP-A02-Compact-Channel-Binding.md#channel-manifest-tooling-wp-a024).
 
+In review, not integrated (M02.08, WP-A06): `record inspect`, `replay run`, `record export`,
+`explain command`, `studio timeline` and `studio series` accept `[--max-input-bytes N]
+[--max-records N]` and read native (`.nrec`) input under the bounds `record migrate` uses: at most
+256 MiB of container bytes, 1,048,576 records and a 16 MiB manifest by default. Compatibility
+policy:
+
+- The flags can only lower the defaults (ranges 1..=268435456 and 1..=1048576; anything else is
+  exit 2) and apply to native input only. MCAP input keeps its import limits and ignores them.
+- A native recording over a cap is refused with exit 1, no data and the error
+  ``invalid recording `<path>`: native recording <kind> limit exceeded (<limit>)``, where `<kind>`
+  is `input bytes`, `records` or `manifest bytes`. These commands used to read such a file whole;
+  a recording within the caps gives the same result and replay digest as before. `record migrate`
+  also refuses a manifest over 16 MiB now, with the same error.
+- A regular file over the byte cap is refused from its size, without being read.
+- Native input may come from a pipe (for example `/dev/stdin`). MCAP input still needs a seekable
+  file. Truncated, malformed, short and unreadable input keep their messages and exit 1.
+- A failed `record export` leaves an existing destination untouched and no temporary file.
+- A process that cannot grow its read buffer reports
+  ``invalid recording `<path>`: recording i/o error: out of memory``, in `record migrate` too,
+  rather than a limit.
+- `explain command` no longer panics (exit 101) when its report would hold an instant outside
+  -9223372036854775808 to 18446744073709551615 nanoseconds, the range of a JSON number: such a
+  `--at` is exit 2 and such a chosen lineage record exit 1, each with a diagnostic. The check is
+  made where the report is built, so every earlier error (an unreadable or invalid recording, no
+  lineage, a corrupt lineage record) keeps its message and exit 1.
+
+See the [native read evidence](implementation/WP-A06-Bounded-Native-Read.md).
+
 Main also includes `version`, `doctor`, `contract validate|inspect|hash`,
 `record inspect`, `explain command --at <ns>`, `graph validate [--contracts <dir>]`,
 `record export` for the experimental MCAP subset and

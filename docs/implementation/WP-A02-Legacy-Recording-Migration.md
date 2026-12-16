@@ -106,7 +106,9 @@ recordings in bounded memory. That was wrong for native recordings. The CLI
 native loader (`record inspect`, `replay run`, `record export`) reads the whole
 file with no size cap, and that is still true for those commands. Only MCAP
 import is bounded there. `record migrate` (below) uses a new bounded native
-reader.
+reader. M02.08 (in review, not integrated) reads native input in those commands,
+and in `explain command` and `studio timeline|series`, through the same bounded
+reader; see [WP-A06 bounded native reads](WP-A06-Bounded-Native-Read.md).
 
 ## Recording wire metadata and compatibility
 
@@ -172,7 +174,7 @@ provenance rule. Every library guarantee above still holds:
 
 | Aspect | Behaviour |
 | --- | --- |
-| Recording bound | `NativeRecording::from_reader` with `NativeReadLimits`: at most 256 MiB of container bytes and 1,048,576 records by default. `--max-input-bytes` and `--max-records` can only lower these. Bytes are read in 64 KiB chunks into a buffer whose capacity never exceeds the limit + 1 byte; the reader consumes at most limit + 1 bytes before rejecting. The record count is checked while decoding. |
+| Recording bound | `NativeRecording::from_reader` with `NativeReadLimits`: at most 256 MiB of container bytes and 1,048,576 records by default. `--max-input-bytes` and `--max-records` can only lower these. Bytes are read in 64 KiB chunks into a buffer whose capacity never exceeds the limit + 1 byte; the reader consumes at most limit + 1 bytes before rejecting. The record count is checked while decoding. M02.08 (in review) reads through `NativeRecording::from_file`, which also refuses a regular file over the byte cap from its size before reading it, caps the manifest at 16 MiB and reports a buffer that cannot grow as an I/O out-of-memory error rather than a limit. |
 | Provenance bound | Read through `take(1 MiB + 1)`, then rejected if longer. The read buffer may grow to about twice that. Each embedded contract is capped at 64 KiB by the library. |
 | Memory | The read buffer is released after decoding and the source recording is dropped after conversion. Output is streamed to disk, not assembled in memory. At peak the process holds the decoded source and the converted copy, because the library copies opaque payloads too. **Measured** peak RSS with the release build: 484 MiB for a 240 MiB input of 4 opaque 60 MiB payloads (≈2.0×); 228 MiB for a 47 MiB input of 1,048,000 16-byte legacy records (≈4.7×, dominated by per-record overhead of roughly 90 B per record per copy). The worst case at the default limits is therefore about 512 MiB (byte-dominated) or roughly 230 MiB plus payload (record-dominated). |
 | Source safety | The input is only read. A destination that already exists is refused (exit 2), including a symlink, a dangling symlink and the provenance file. When it resolves to the input's device and inode (the input path itself, a hard link or a symlink to it), the refusal names it as in-place migration. |
@@ -192,7 +194,7 @@ Evidence:
 | M5 | Input as its own destination, a hard link, a symlink to it, an existing file, a dangling symlink and the provenance file all exit 2 and are left untouched. |
 | M6 | A missing destination directory, missing input, MCAP input and truncated container exit 1 and leave nothing behind. |
 | Publication unit tests (`crates/cli/src/app/publish.rs` since WP-A02.4) | Publication: link then remove the temporary file; an injected write failure leaves no destination and no temporary file on a filesystem where removal succeeds; a destination created concurrently during the write is not replaced (`AlreadyExists`); a missing directory fails before writing. |
-| `crates/record/tests/bounded_native.rs` | Exactly at the limits is accepted and one below is rejected. A 1 MiB stream against a 1 KiB cap consumes exactly 1,025 bytes. Chunked and `Interrupted` reads decode identically, including negative timestamps. Invalid limits and defaults are checked. |
+| `crates/record/tests/bounded_native.rs` | Exactly at the limits is accepted and one below is rejected. A 1 MiB stream against a 1 KiB cap consumes exactly 1,025 bytes. Chunked and `Interrupted` reads decode identically, including negative timestamps. Invalid limits and defaults are checked. M02.08 adds the file, pipe, manifest-cap and out-of-memory cases listed in the [WP-A06 note](WP-A06-Bounded-Native-Read.md). |
 
 ## Remaining WP-A02 work
 
@@ -209,6 +211,7 @@ Evidence:
    in WP-B06.
 
 Other recording commands (`record inspect`, `replay run`, `record export`)
-still read native files unbounded; bounding them is separate work. Legacy
+read native files unbounded until M02.08, which is in review and bounds them
+with the same reader ([WP-A06 bounded native reads](WP-A06-Bounded-Native-Read.md)). Legacy
 C++/AVR payloads remain unsupported by design, because their bytes depend on
 the target ABI. WP-A02 and Gate A remain open.

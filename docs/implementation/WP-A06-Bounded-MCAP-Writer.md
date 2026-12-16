@@ -161,7 +161,8 @@ The historical reader and bounded importer remain supported.
 CLI export is still a checked legacy conversion and rejects generic archives whose
 extra metadata, indexes, schema representation or times cannot survive it. Output
 is streamed; MCAP input materialization retains its import budgets, while native
-input hardening remains separate. The minimal-depth-stream example shows explicit
+input hardening remains separate. M02.08 (in review, not integrated) bounds native
+input: see [bounded native reads](WP-A06-Bounded-Native-Read.md). The minimal-depth-stream example shows explicit
 writer limits; its small caller-owned Vec is not a bounded-memory File example.
 `mcap_export` demonstrates the generic File-backed API used for qualification.
 

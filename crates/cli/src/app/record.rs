@@ -1,11 +1,20 @@
 //! Recording commands: inspect, replay and export.
+//!
+//! Every command here, `explain command` and the studio commands load a
+//! recording through [`load`]. Native (`.nrec`) input is bounded while it is
+//! read: at most [`NativeReadLimits`] container bytes, records and manifest
+//! bytes (defaults 256 MiB, 1 Mi and 16 MiB; the command-line flags can only
+//! lower the first two). A regular file longer than the byte cap is refused
+//! from its size before it is read. MCAP input keeps [`McapImportLimits`].
 
+use std::collections::HashMap;
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use neuradix_record::{
-    MAGIC, MCAP_MAGIC, McapArchive, McapImportLimits, McapRecording, McapWriter, NativeRecording,
-    Recording, replay_digest,
+    MAGIC, MCAP_MAGIC, McapArchive, McapImportLimits, McapRecording, McapWriter, NativeReadLimits,
+    NativeRecording, Recording, replay_digest,
 };
 use serde_json::{Value, json};
 
@@ -26,9 +35,21 @@ impl Loaded {
 }
 
 /// Read a recording from disk, detecting the container format by magic bytes.
-pub(crate) fn load(file: &Path) -> Result<Loaded, AppError> {
-    let (mut input, magic) = open(file)?;
+///
+/// Native input is bounded by `limits` (see the module documentation); MCAP
+/// input by [`McapImportLimits::default`].
+pub(crate) fn load(file: &Path, limits: NativeReadLimits) -> Result<Loaded, AppError> {
+    let (input, magic) = open(file)?;
+    decode(file, input, magic, limits)
+}
 
+/// Decode an opened recording whose first eight bytes are `magic`.
+fn decode(
+    file: &Path,
+    input: File,
+    magic: [u8; 8],
+    limits: NativeReadLimits,
+) -> Result<Loaded, AppError> {
     let invalid = |e: neuradix_record::RecordError| {
         AppError::message(
             ExitCode::GeneralFailure,
@@ -44,12 +65,10 @@ pub(crate) fn load(file: &Path) -> Result<Loaded, AppError> {
             format: "mcap",
         })
     } else if magic.starts_with(&MAGIC) {
-        // Native-container resource hardening is separate from bounded MCAP import.
-        let mut bytes = Vec::new();
-        input
-            .read_to_end(&mut bytes)
-            .map_err(|e| invalid(e.into()))?;
-        let recording = NativeRecording::from_bytes(&bytes).map_err(invalid)?;
+        // The probe has been read and the input not rewound: the reader goes on
+        // from it, so a pipe works. The size check, the byte, record and
+        // manifest caps all apply before the whole input is buffered.
+        let recording = NativeRecording::from_file(input, &magic, limits).map_err(invalid)?;
         Ok(Loaded {
             recording: Box::new(recording),
             format: "native",
@@ -65,22 +84,29 @@ pub(crate) fn load(file: &Path) -> Result<Loaded, AppError> {
     }
 }
 
-fn open(file: &Path) -> Result<(std::fs::File, [u8; 8]), AppError> {
+/// Open a recording and read its eight-byte probe.
+///
+/// Native input is left just past the probe, which [`decode`] hands back to the
+/// reader, so native input need not be seekable. Any other input is rewound to
+/// its start, as before, so MCAP and unrecognized input keep their diagnostics.
+fn open(file: &Path) -> Result<(File, [u8; 8]), AppError> {
     let io = |e| {
         AppError::message(
             ExitCode::GeneralFailure,
             format!("could not read recording `{}`: {e}", file.display()),
         )
     };
-    let mut input = std::fs::File::open(file).map_err(io)?;
+    let mut input = File::open(file).map_err(io)?;
     let mut magic = [0; 8];
     input.read_exact(&mut magic).map_err(io)?;
-    input.seek(SeekFrom::Start(0)).map_err(io)?;
+    if !magic.starts_with(&MAGIC) {
+        input.seek(SeekFrom::Start(0)).map_err(io)?;
+    }
     Ok((input, magic))
 }
 
 /// `neuradix record inspect <file>` — works for native or MCAP recordings.
-pub fn inspect(file: &Path) -> Result<Outcome, AppError> {
+pub fn inspect(file: &Path, limits: NativeReadLimits) -> Result<Outcome, AppError> {
     let (input, magic) = open(file)?;
     if magic == MCAP_MAGIC {
         let archive =
@@ -129,9 +155,16 @@ pub fn inspect(file: &Path) -> Result<Outcome, AppError> {
             .unwrap_or(Value::Null);
         return Ok(Outcome::new(output));
     }
-    let loaded = load(file)?;
+    let loaded = decode(file, input, magic, limits)?;
     let recording = loaded.recording();
     let manifest = recording.manifest();
+
+    // One pass over the records, so a manifest that lists many (or repeated)
+    // channels costs a lookup per channel rather than a scan of every record.
+    let mut counts: HashMap<u16, usize> = HashMap::new();
+    for record in recording.records() {
+        *counts.entry(record.channel_id).or_default() += 1;
+    }
 
     let channels: Vec<Value> = manifest
         .channels
@@ -142,7 +175,7 @@ pub fn inspect(file: &Path) -> Result<Outcome, AppError> {
                 "name": c.name,
                 "schemaId": c.schema_id,
                 "clockDomain": c.clock_domain,
-                "records": recording.count_for(c.id),
+                "records": counts.get(&c.id).copied().unwrap_or(0),
             });
             // Additive: present only when the recording records a wire binding.
             if let Some(wire) = &c.wire {
@@ -172,8 +205,12 @@ pub fn inspect(file: &Path) -> Result<Outcome, AppError> {
 }
 
 /// `neuradix replay run <file> [--expect-digest <sha256:...>]` — native or MCAP.
-pub fn replay_run(file: &Path, expect_digest: Option<&str>) -> Result<Outcome, AppError> {
-    let loaded = load(file)?;
+pub fn replay_run(
+    file: &Path,
+    expect_digest: Option<&str>,
+    limits: NativeReadLimits,
+) -> Result<Outcome, AppError> {
+    let loaded = load(file, limits)?;
     let recording = loaded.recording();
     let digest = replay_digest(recording);
     let data = json!({
@@ -203,8 +240,8 @@ pub fn replay_run(file: &Path, expect_digest: Option<&str>) -> Result<Outcome, A
 /// The MCAP replay digest is identical to the source recording's, so exporting
 /// preserves the legacy record digest. Foreign MCAP that cannot be represented
 /// by the existing writer rejects explicitly; container support is not ROS decoding.
-pub fn export(file: &Path, out: &Path) -> Result<Outcome, AppError> {
-    let loaded = load(file)?;
+pub fn export(file: &Path, out: &Path, limits: NativeReadLimits) -> Result<Outcome, AppError> {
+    let loaded = load(file, limits)?;
     let recording = loaded.recording();
     let source_digest = replay_digest(recording);
 

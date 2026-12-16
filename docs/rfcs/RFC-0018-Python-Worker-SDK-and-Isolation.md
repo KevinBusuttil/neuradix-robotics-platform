@@ -233,7 +233,8 @@ negative test verifies helper rejection without ever acknowledging target exec.
 
 - Status: Proposed in milestone step M02.07, not adopted. Proposed owner: Runtime/SDK; independent
   reviewer: Runtime. Adoption goes through design review; this amendment does not approve itself.
-  The code it describes is built and in review on a branch; it is not integrated.
+  The code it describes is built and integrated on `main` at `40e1a4f` (PR #48); the amendment
+  itself is still Proposed.
 
 An opt-in `TreeBudget` bounds what one worker launch and all its descendants use together. Each
 configured launch gets a fresh cgroup v2 leaf under an absolute parent directory that the operator

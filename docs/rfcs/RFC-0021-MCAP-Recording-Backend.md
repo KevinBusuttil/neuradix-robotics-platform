@@ -54,7 +54,8 @@ strict conversion. `from_reader` permits explicit validated limits. Existing
 Neuradix recordings within those limits preserve their manifests and replay
 digests. MCAP inspect uses bounded File input and exposes generic metadata;
 unsupported legacy digest conversion is reported as null. Replay/explain/export
-reject unrepresentable conversion. Native loading is unchanged.
+reject unrepresentable conversion. Native loading is unchanged here; the RFC-0015
+A06 amendment (Proposed, M02.08) bounds it separately.
 
 `McapStreamWriter<Write>` wraps the same pinned maintained implementation, with
 chunks, seeking and indexes disabled. `McapWriteLimits` privately validates output

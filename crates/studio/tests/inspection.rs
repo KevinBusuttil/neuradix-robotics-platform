@@ -311,3 +311,54 @@ fn inspection_is_deterministic() {
     let b = Inspection::new(&rec_b).timeline();
     assert_eq!(a, b);
 }
+
+#[test]
+fn repeated_manifest_ids_repeat_the_first_entry_summary() {
+    // A manifest listing id 5 three times (under three names), an unused id
+    // and an id with records, plus two ids that appear only in records.
+    let channel = |id: u16, name: &str| Channel {
+        id,
+        name: name.to_owned(),
+        schema_id: format!("sha256:{name}"),
+        clock_domain: "monotonic".to_owned(),
+        wire: None,
+    };
+    let write = |manifest: &RecordingManifest| {
+        let mut w = NativeRecordWriter::new(Vec::new(), manifest).unwrap();
+        for (i, id) in [5u16, 7, 2, 5, 3, 5, 7].into_iter().enumerate() {
+            let at = Timestamp::new(ClockDomain::Monotonic, 10 * i as i128);
+            w.write_record(id, i as u64, at, &vec![0; i + 1]).unwrap();
+        }
+        NativeRecording::from_bytes(&w.finish().unwrap()).unwrap()
+    };
+    let repeated = write(
+        &RecordingManifest::builder("studio/repeats")
+            .channel(channel(5, "first"))
+            .channel(channel(9, "unused"))
+            .channel(channel(5, "second"))
+            .channel(channel(2, "two"))
+            .channel(channel(5, "third"))
+            .build(),
+    );
+    let distinct = write(
+        &RecordingManifest::builder("studio/repeats")
+            .channel(channel(5, "first"))
+            .channel(channel(9, "unused"))
+            .channel(channel(2, "two"))
+            .build(),
+    );
+    let got = Inspection::new(&repeated).timeline();
+    let base = Inspection::new(&distinct).timeline();
+    // Distinct ids: 5, 9, 2, then record-only 3 and 7 in id order.
+    let ids: Vec<u16> = base.channels.iter().map(|c| c.id).collect();
+    assert_eq!(ids, [5, 9, 2, 3, 7]);
+    let [five, nine, two, three, seven] = base.channels.clone().try_into().unwrap();
+    assert_eq!(
+        got.channels,
+        vec![five.clone(), nine, five.clone(), two, five, three, seven]
+    );
+    assert_eq!(got.channels[2].name, "first");
+    assert_eq!(got.channel_count, 7);
+    assert_eq!(got.message_count, base.message_count);
+    assert_eq!(got.domains, base.domains);
+}

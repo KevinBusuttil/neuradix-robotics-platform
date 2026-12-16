@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use neuradix_record::{RawRecord, Recording};
+use neuradix_record::{Channel, RawRecord, Recording};
 
 use crate::error::StudioError;
 use crate::model::{ChannelSummary, DomainSpan, Timeline};
@@ -44,22 +44,41 @@ impl<'a> Inspection<'a> {
     pub fn timeline(&self) -> Timeline {
         let manifest = self.recording.manifest();
 
-        // Channel order: manifest channels first, then any record-only channels.
-        let mut order: Vec<u16> = manifest.channels.iter().map(|c| c.id).collect();
-        for &id in self.by_channel.keys() {
-            if !order.contains(&id) {
-                order.push(id);
-            }
+        // The first manifest entry for each id names it, as
+        // `RecordingManifest::channel` does; indexed once, so a manifest with
+        // many (or repeated) channels costs a lookup per entry, not a scan.
+        let mut first: BTreeMap<u16, &Channel> = BTreeMap::new();
+        for channel in &manifest.channels {
+            first.entry(channel.id).or_insert(channel);
         }
 
+        // Channel order: manifest channels first, then any record-only channels.
+        let mut order: Vec<u16> = manifest.channels.iter().map(|c| c.id).collect();
+        order.extend(
+            self.by_channel
+                .keys()
+                .copied()
+                .filter(|id| !first.contains_key(id)),
+        );
+
+        // A repeated id summarizes the same records under the same name, so
+        // each id is summarized once and repeated entries are copies.
+        let mut summaries: BTreeMap<u16, ChannelSummary> = BTreeMap::new();
         let channels: Vec<ChannelSummary> = order
             .iter()
             .map(|&id| {
-                let (name, schema_id, domain_hint) = match manifest.channel(id) {
-                    Some(c) => (c.name.clone(), c.schema_id.clone(), c.clock_domain.clone()),
-                    None => (format!("channel-{id}"), String::new(), String::new()),
-                };
-                self.summarize(id, name, schema_id, domain_hint)
+                summaries
+                    .entry(id)
+                    .or_insert_with(|| {
+                        let (name, schema_id, domain_hint) = match first.get(&id) {
+                            Some(c) => {
+                                (c.name.clone(), c.schema_id.clone(), c.clock_domain.clone())
+                            }
+                            None => (format!("channel-{id}"), String::new(), String::new()),
+                        };
+                        self.summarize(id, name, schema_id, domain_hint)
+                    })
+                    .clone()
             })
             .collect();
 
