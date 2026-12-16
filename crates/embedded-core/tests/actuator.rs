@@ -137,7 +137,9 @@ fn key() -> ReservationKey {
 /// a fresh store image for the live key at `g`'s epoch and draws counters up to
 /// `g`'s (the lower ones are burned), so a test can present any reserved
 /// generation to the gate, including one equal to or below an earlier grant.
-/// Startup with one reserver per binding is covered in `tests/reservation.rs`.
+/// Several store objects for one key are what contract C5 forbids in
+/// production; the effect is that of restoring an old store image (C8). Startup
+/// with one reserver per binding is covered in `tests/reservation.rs`.
 fn token(g: u128) -> ReservedGeneration {
     let (epoch, counter) = ((g >> 64) as u64, g as u64);
     let mut store = FaultStore::erased(0xFF);

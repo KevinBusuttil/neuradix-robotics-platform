@@ -1248,7 +1248,8 @@ fn e18_spare_rule_and_reconstruction() {
 
 #[test]
 fn e19_grant_precedence_before_reservation_required() {
-    // Both live constructors; with `new` this is M02.05 scenario j.
+    // Both live constructors; with `new` this is the M02.05 check-precedence
+    // scenario.
     for (name, make) in LIVE_CONSTRUCTORS {
         // Control: a clean adapter refuses the unreserved permission.
         let trace = Trace::new();
@@ -1493,8 +1494,9 @@ fn e21_legacy_ge_2_64_blocks_reserved_char() {
 
 #[test]
 fn e22_timer_rollover_reconstruction() {
-    // Both live constructors; with `new` this is M02.05 scenario g. The
-    // reconstructed adapter uses the same constructor as the faulted one.
+    // Both live constructors; with `new` this is the M02.05 clock-rollover
+    // scenario. The reconstructed adapter uses the same constructor as the
+    // faulted one.
     for (name, make) in LIVE_CONSTRUCTORS {
         // A 32-bit millisecond timer wraps after 2^32 ms (about 49.7 days).
         let large: i128 = 1 << 32;
@@ -1615,9 +1617,11 @@ fn e23_receiver_agnostic_token_char() {
 }
 
 // ---------------------------------------------------------------------------
-// E24–E30: `ActuatorAdapter::new` on a live binding (M02.05 scenarios a–f and
-// h); E31: the offline compatibility path (scenario i). Scenario g is E22 and j
-// is E19, both run on `new` and `new_reserved`.
+// E24–E30: `ActuatorAdapter::new` on a live binding (the M02.05 scenarios:
+// ordinary first grant, valid reserved grant, later downgrade, reused or stale
+// generation, failed persistence, restart and non-finite commands); E31: the
+// offline compatibility path. Clock rollover is E22 and check precedence is E19,
+// both run on `new` and `new_reserved`.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1652,6 +1656,13 @@ fn e24_live_new_refuses_unreserved_first_grant() {
     assert_eq!(report.permission, PermissionStatus::Missing);
     assert_eq!(report.decision, None);
     assert_safe_only(&report);
+    assert_eq!(calls(&trace), vec![0.0]);
+    // A refusal at a later control time leaves the evaluation clock alone: the
+    // reserved grant below, at t(2), is still in time.
+    assert_eq!(
+        a.grant(unreserved(value(1, 1)), t(50)).err(),
+        Some(PermissionError::ReservationRequired)
+    );
     assert_eq!(calls(&trace), vec![0.0]);
 
     // The refused squat left no trace: the reserved value(1, 1) is granted.
@@ -1704,11 +1715,13 @@ fn e26_live_new_refuses_later_downgrade_and_renews_without_token() {
     assert_initialized(&a.grant(permission, t(0)).unwrap(), g1);
     assert_accepted(&live(&mut a, 10, Some(cmd(0.5, g1.get(), 0, 10))), 0.5);
 
-    // Downgrade while granted: unreserved grants with higher generations.
+    // Downgrade while granted: unreserved grants with higher generations. They
+    // are dated after the idle tick below, so a refusal that advanced the gate's
+    // clock would make that tick a time regression.
     let before = call_count(&trace);
     for g in [g1.get() + 1, u128::MAX] {
         assert_eq!(
-            a.grant(unreserved(g), t(20)).err(),
+            a.grant(unreserved(g), t(400)).err(),
             Some(PermissionError::ReservationRequired),
             "generation {g:#x}"
         );
@@ -1717,6 +1730,12 @@ fn e26_live_new_refuses_later_downgrade_and_renews_without_token() {
     assert_eq!(a.generation(), Some(g1));
     assert_eq!(a.status(), PermissionStatus::Granted);
     assert!(a.requires_reserved_generations());
+    // The refusals left the gate as it was: an idle tick still holds the
+    // accepted value, and the acceptance time is unchanged.
+    assert_accepted(&live(&mut a, 25, None), 0.5);
+    assert_eq!(a.last_accepted_at(), Some(t(10)));
+    assert_eq!(call_count(&trace), before + 1);
+    let before = call_count(&trace);
 
     // Renewal needs no token: no driver call, no store call, no reservation.
     let status_before = reserver.status();

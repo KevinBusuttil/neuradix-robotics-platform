@@ -85,9 +85,15 @@ compatibility; its documentation states it is not a driver acknowledgement.
   the safe output. Runtime time observed before the first grant is carried into
   the gate, so a grant cannot rewind the evaluation clock.
 - **Installation/replacement.** `grant` requires: not shut down, no latched
-  driver fault, identical binding, control time in the mode's domain that does
-  not regress the gate clock, and (after the first grant) a strictly greater
-  generation — also after revocation. Failures change no state and perform no
+  driver fault, identical binding, control time in the mode's domain, a
+  reserved permission (`DriverPermission::reserved`) where the adapter requires
+  one (otherwise `ReservationRequired`), a control time that does not regress
+  the gate clock, and (after the first grant) a strictly greater generation —
+  also after revocation. Since [M02.05](WP-A04-Live-Reserved-Startup.md) a live
+  adapter requires a reserved permission from its first grant, from `new` as
+  from `new_reserved`; a simulation or replay adapter built with `new` requires
+  one once a reserved grant has latched it, and one built with `new_reserved`
+  from its first grant. Failures change no state and perform no
   I/O. Success writes the safe output immediately and makes it the slew
   reference, so the next command is rate-limited from safe (including at zero
   elapsed time).

@@ -17,12 +17,18 @@
 //! it, so their parent is never group- or world-writable. The suite runs as any
 //! user including root: refusals are asserted from mode bits, never from denied
 //! access.
+//!
+//! A child forked while this process holds a store handle inherits the handle's
+//! directory lock until it execs. So that a sibling test's spawn can never make a
+//! scenario's child see a spurious `Locked`, a test with a [`ScenarioDir`] holds
+//! [`FILE_GATE`] for its whole run and every other spawn takes it for the spawn
+//! only.
 #![cfg(unix)]
 
 #[path = "../../command-core/tests/support/fault_store.rs"]
 mod support;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
@@ -33,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration as WallDuration, Instant};
 
 use neuradix_safety::actuator::{
@@ -74,6 +81,27 @@ const DEADLINE: WallDuration = WallDuration::from_secs(10);
 const POLL: WallDuration = WallDuration::from_millis(5);
 const SIGKILL: i32 = 9;
 
+/// Serialises this process's store handles with its child spawns. A
+/// `FileReservationStore` holds an advisory lock on its directory, and a child
+/// forked while a handle is open inherits that lock until it execs. Without this
+/// gate a scenario that opens its directory here, drops the handle and hands the
+/// directory to its own child could find it `Locked` by a sibling test's child
+/// that has not yet exec'd. A [`ScenarioDir`] holds the gate for its test's whole
+/// run; [`ChildRun::spawn`] takes it only for the spawn, which returns after the
+/// child has exec'd, unless its thread already holds it.
+static FILE_GATE: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    /// Whether this thread holds [`FILE_GATE`] through a [`ScenarioDir`].
+    static HOLDS_FILE_GATE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Takes [`FILE_GATE`]. A test that panicked while holding it has already
+/// failed, so its poison is cleared.
+fn file_gate() -> MutexGuard<'static, ()> {
+    FILE_GATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// A running child scenario: `current_exe --exact reservation_child --nocapture`.
 struct ChildRun {
     case: String,
@@ -98,7 +126,9 @@ impl ChildRun {
         for (name, value) in env {
             command.env(name, value);
         }
+        let gate = (!HOLDS_FILE_GATE.with(Cell::get)).then(file_gate);
         let mut child = command.spawn().expect("spawn child scenario");
+        drop(gate);
         let stdout = child.stdout.take().expect("piped stdout");
         let (tx, lines) = mpsc::channel();
         // Drain stdout continuously so the child never blocks on a full pipe.
@@ -276,9 +306,17 @@ fn announce(value: u128) {
 /// removed on drop.
 struct ScenarioDir {
     root: PathBuf,
+    /// Held for the test's whole run; see [`FILE_GATE`].
+    _gate: MutexGuard<'static, ()>,
 }
 impl ScenarioDir {
     fn new(case: &str) -> Self {
+        assert!(
+            !HOLDS_FILE_GATE.with(Cell::get),
+            "one ScenarioDir per test thread"
+        );
+        let gate = file_gate();
+        HOLDS_FILE_GATE.with(|held| held.set(true));
         let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("reservation-{case}-{}", std::process::id()));
         match fs::remove_dir_all(&root) {
@@ -288,6 +326,7 @@ impl ScenarioDir {
         }
         Self {
             root: owner_only(root),
+            _gate: gate,
         }
     }
     /// Environment handing the scenario root to a child.
@@ -298,6 +337,7 @@ impl ScenarioDir {
 impl Drop for ScenarioDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
+        HOLDS_FILE_GATE.with(|held| held.set(false));
     }
 }
 
@@ -2163,6 +2203,16 @@ fn child_h15() {
     assert_eq!(report.write_result, Some(Ok(())));
     assert_eq!(trace.borrow().calls, [0.0]);
     assert_eq!(adapter.last_accepted_at(), None);
+    // A refusal at a later control time leaves the evaluation clock alone: the
+    // reserved grant below, at t(200), is still in time.
+    assert_eq!(
+        adapter
+            .grant(unreserved(generation(value(1, 1))), t(500))
+            .map(|_| ())
+            .unwrap_err(),
+        PermissionError::ReservationRequired
+    );
+    assert_eq!(trace.borrow().calls, [0.0]);
 
     // The refused squat left no trace: the reserved value(1, 1) is granted.
     let mut store = FaultStore::erased(0xFF);
@@ -2259,20 +2309,35 @@ fn child_h17() {
         Outcome::Accepted
     );
 
-    // An unreserved grant with a higher generation: refused, no driver call.
+    // An unreserved grant with a higher generation: refused, no driver call. It
+    // is dated after the idle tick below, so a refusal that advanced the gate's
+    // clock would make that tick a time regression.
     let higher = generation(value(2, 1));
     assert!(higher > g1);
     let calls = driver_calls(&trace);
     assert_eq!(
         adapter
-            .grant(unreserved(higher), t(200))
+            .grant(unreserved(higher), t(250))
             .map(|_| ())
             .unwrap_err(),
         PermissionError::ReservationRequired
     );
     assert_eq!(driver_calls(&trace), calls);
+    // The refusal left the gate as it was: an idle tick still holds the
+    // accepted value, and the acceptance time is unchanged.
+    let report = adapter.port(ExecutionMode::Live, t(210)).tick(None);
+    assert_eq!(report.permission, PermissionStatus::Granted);
+    assert_eq!(report.generation, Some(g1));
+    assert_eq!(
+        report.decision.expect("evaluated").outcome,
+        Outcome::Accepted
+    );
+    assert_eq!(report.output, 0.25);
+    assert_eq!(adapter.last_accepted_at(), Some(t(100)));
+    assert_eq!(driver_calls(&trace), calls + 1);
+    let calls = driver_calls(&trace);
     // Renewal needs no token and makes no driver call.
-    adapter.renew(t(5_000), t(200)).expect("renew");
+    adapter.renew(t(5_000), t(210)).expect("renew");
     assert_eq!(driver_calls(&trace), calls);
     // Still granted at g1: the refused generation installed nothing.
     let report = adapter

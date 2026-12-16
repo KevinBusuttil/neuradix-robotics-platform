@@ -105,8 +105,10 @@ fn next_permission(reserver: &mut Reserver) -> (DriverPermission, u128) {
     )
 }
 /// Reserved permission for `g`, from its own freshly provisioned store. Separate
-/// stores can issue the same value again (like a restored store image), so only
-/// the adapter's generation check refuses a repeated value.
+/// stores can issue the same value again, so only the adapter's generation check
+/// refuses a repeated value. Several store objects for one key are what contract
+/// C5 forbids in production; the effect is that of restoring an old store image
+/// (C8).
 fn permission(g: u128) -> DriverPermission {
     let mut reserver = reserver_for(&binding(), (g >> 64) as u64);
     let mut token = reserver.reserve().unwrap();

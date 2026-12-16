@@ -5,8 +5,19 @@ at `01ea453` (the PR #45 merge). In review; not integrated. Software only: no bo
 or physical response is involved. WP-A04 stays partial. Proposed owner: Safety/runtime. Proposed
 independent reviewer: Embedded ([M01 decision record, section
 7](../product/M01-Decision-Record.md#7-proposed-owners-and-independent-reviews-for-the-a-packages)).
-No role holder is confirmed. The Embedded role's own M02 change (M02.04) touches none of the files
-changed here, so review rule 2 does not apply.
+No role holder is confirmed.
+
+**Rule 2 overlap.** The Embedded role's own M02 change, M02.04, also changed five files that this
+step changes: `docs/Neuradix_Implementation_Plan_v0.4.md`, `docs/implementation/Delivery-Status.md`,
+`docs/implementation/WP-A03-Device-Conformance-Vectors.md`,
+`docs/implementation/Gate-A-Embedded-Wire-and-ABI.md` and
+`docs/implementation/WP-A01-Tool-Prerequisites.md`. In M02.04's text this step only changes its
+status to integrated at `01ea453` (PR #45), records its CI and review runs and replaces the
+next-step paragraph; it changes no M02.04 code, fixture or technical claim. Its other edits to the
+plan and Delivery-Status add M02.05's own entries. M02.04 is integrated, so this step alters no
+pending change of the reviewer's, although M02.04's own independent review is still open. The
+Embedded reviewer declares the overlap and, on this reading of rule 2, can still take the review;
+the platform lead can assign another reviewer if they read it otherwise.
 
 Plan reference: [WP-A04](../Neuradix_Implementation_Plan_v0.4.md#wp-a04-trusted-command-evaluation-and-finite-limits).
 Acceptance traced: "Tests cover reboot/lease epoch" and ACC-05 "old leases cannot be resurrected",
@@ -28,8 +39,10 @@ permissions, and the latch lived in memory only. The consequences, each reproduc
 - **Restart downgrade.** A reconstructed `new()` adapter had no latch, so after a reserved boot it
   accepted a lower, unreserved generation and drove the driver; a replayed command from an earlier
   boot with the same generation was accepted (the ACC-05 hazard).
-- **Squatting.** An unreserved grant at exactly the first value a provisioned reserver issues, or at
-  `u128::MAX`, made every later reserved grant on that adapter fail with `ReusedGeneration`.
+- **Squatting.** An unreserved grant at exactly the first value a provisioned reserver issues made
+  that reserved grant fail with `ReusedGeneration` and used up its token; under the WP-A04.4
+  fail-closed startup routing that boot stopped. An unreserved grant at `u128::MAX` made every later
+  reserved grant on that adapter fail.
 
 ## Rule
 
@@ -109,12 +122,22 @@ In-repository callers changed by this step:
   example's `VolatileTestSlots` are not durable, and `RollbackDefense::Unprotected` for Live
   needs C8 controls.
 - Direct gate users listed under [Public paths](#public-paths) are not enforced.
+- A `FileReservationStore` handle locks its directory, and a child process forked while the handle
+  is open keeps that lock until it execs. A host process that spawns children while it opens its
+  store can therefore see a transient `Locked` on a later open, which fails closed. This is an
+  availability effect of WP-A04.4's store, not an authority path; the M02.05 review found it
+  through the host test harness, which now serialises store handles with child spawns.
 
 ## Tests
 
 Every scenario runs on `ActuatorAdapter::new` with a live binding unless stated. Each refusal
 asserts zero driver calls from the refused call and, where the API shows it, unchanged status,
-generation and latch. Host tests are in `crates/safety/tests/reservation.rs` and embedded tests in
+generation and latch. Two pairs check that a refusal leaves the gate alone. Before any lease is
+installed, H15 and E24 refuse a grant at a later control time and then grant at an earlier one. With
+a lease installed, H17 and E26 refuse at a time later than the next idle tick, which must still hold
+the accepted output and acceptance time. A refusal that inhibited the gate or advanced its
+evaluation clock, before or after a lease is installed, therefore fails a test on each adapter. Host
+tests are in `crates/safety/tests/reservation.rs` and embedded tests in
 `crates/embedded-core/tests/reservation.rs`, unless another file is named.
 
 | Scenario in the brief | Host | Embedded |
@@ -139,8 +162,9 @@ path, and the unchanged strict run. Its pinned counts are unchanged (10 driver c
 
 The `tests/actuator.rs` fixtures mint each token from its own freshly provisioned in-memory store.
 That lets a test present an equal or lower reserved generation to reach the adapter's
-`ReusedGeneration` check. It models a restored store image, which contract C5 forbids in
-production; the helpers say so. The restart and reservation suites use one reserver per store.
+`ReusedGeneration` check. Several store objects for one key are what contract C5 forbids in
+production; the effect is that of restoring an old store image (C8). Both helpers say so. The
+restart and reservation suites use one reserver per store.
 
 ## Verification
 
@@ -156,7 +180,7 @@ warnings"` as in CI, and Python 3.13.18.
 | MCU build | `tools/ci/mcu_actuator.sh` (thumbv6m, thumbv7em, riscv32imc) | Pass | PASS: no `provisioning` feature, heap allocator or provisioning symbol on any target. Compile evidence only |
 | no_std | The six `cargo check --no-default-features` lines of `rust.yml` | Pass | PASS |
 | Release fault sweeps | `cargo test --locked --release -p neuradix-command-core --test reservation_faults -- --ignored --nocapture` | Pass | PASS: F6 344,736 cases, F7 4,273 cases, F8 100,000 boots |
-| Source mutations | Each change made in the working tree, the suites run, the file restored and compared byte for byte | Each fails tests | PASS: live `new` not strict on the host fails 8 tests and `guarded_actuator`; on the embedded adapter it fails 15 tests; Simulation and Replay made strict fail 9 tests and both offline examples; the embedded reservation check moved after the lease installation fails 11 tests. The review agents ran 24 more in scratch copies (5 on the host grant path, 10 on the embedded adapter, 9 through the MCU harness); each failed at least one suite. Three were missed by one place and caught by another: a lease installed before the refusal passed `guarded_actuator` (8 host tests fail; the example now checks that no lease is installed, and fails under the same mutation); a renewal that does nothing passed the harness (2 embedded tests fail); a refusal that clears the latch passed the harness's `t1` test, which now checks the latch after each refusal |
+| Source mutations | Each change made in the working tree, the suites of the changed crates, the MCU harness and the examples run, the file restored and compared byte for byte. Counts are distinct tests, doctests included; a helper test re-run in a child process is not counted again | Each fails tests | PASS, eleven of eleven. Live `new` not strict on the host: 7 tests fail and `guarded_actuator` exits with an error. On the embedded adapter: 15 tests fail, 2 of them in the harness. Simulation and Replay made strict: 10 tests fail, one a doctest, and both offline examples (`guarded_actuator`, `embedded-propulsion`) exit with an error. The reservation check moved after the lease installation: on the embedded adapter 11 tests fail, 2 of them in the harness; on the host 9 tests fail and `guarded_actuator` exits with an error. A refusal that inhibits the gate, which also advances its clock, or on the embedded adapter before a lease is installed advances the pending clock, found by the final review: H15, H17, E24 and E26 fail; before those four tests were extended it failed nothing. Five narrower variants: the host clock advanced on every refusal fails H15 and H17, and only with a lease installed fails H17; on the embedded adapter the installed gate's clock advanced fails E26, the pending clock advanced fails E24, and the installed gate inhibited fails E26. The review agents ran 24 more mutations in scratch copies (5 on the host grant path, 10 on the embedded adapter, 9 through the MCU harness); each failed at least one suite. Three were missed by one place and caught by another: a lease installed before the refusal passed `guarded_actuator`, which now checks that no lease is installed; a renewal that does nothing passed the harness but failed 2 embedded tests; a refusal that clears the latch passed the harness's `t1` test, which now checks the latch after each refusal |
 
 The workspace checks, the independent review and CI are recorded in
 [Delivery Status](Delivery-Status.md#m0205--wp-a04--require-reserved-permissions-at-live-startup).
