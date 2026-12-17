@@ -1,8 +1,48 @@
 //! Explicit compatibility boundary for the historical one-timestamp container.
-use super::{McapArchive, malformed, out_of_memory};
+use super::{McapArchive, headroom, malformed, out_of_memory};
 use crate::{McapRecording, RawRecord, RecordError, RecordingManifest, Result};
 use neuradix_time::{ClockDomain, Timestamp};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// A manifest's keys and nothing else, so that an unknown field is refused
+/// before the value tree is built: serde_json would build the tree of an
+/// unknown field at any size, about 128 bytes per input byte for nested
+/// single-entry objects. The struct parse has already checked each known
+/// field. All are optional here, and no value tree is built: the parse
+/// allocates only serde_json's scratch for an escaped key and, on refusal, the
+/// error, which quotes the unknown key; both are within the manifest's probe.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+#[allow(dead_code)] // Read by serde only.
+struct ManifestKeys {
+    format_version: IgnoredAny,
+    writer: IgnoredAny,
+    channels: Vec<ChannelKeys>,
+    software: Vec<SoftwareKeys>,
+    seed: IgnoredAny,
+    note: IgnoredAny,
+}
+/// A [`crate::Channel`]'s keys.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[allow(dead_code)] // Read by serde only.
+struct ChannelKeys {
+    id: IgnoredAny,
+    name: IgnoredAny,
+    schema_id: IgnoredAny,
+    clock_domain: IgnoredAny,
+    wire: IgnoredAny,
+}
+/// A [`crate::SoftwareId`]'s keys.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[allow(dead_code)] // Read by serde only.
+struct SoftwareKeys {
+    name: IgnoredAny,
+    version: IgnoredAny,
+}
 
 impl McapArchive {
     /// Convert only the fully representable historical Neuradix MCAP profile.
@@ -31,13 +71,22 @@ impl McapArchive {
             return Err(unsupported());
         }
         let json = metadata.entries.get("json").ok_or_else(unsupported)?;
+        // serde_json allocates without a fallible path. With unknown fields
+        // refused first, its value tree follows the manifest's own shape: the
+        // densest is a software entry: a 632-byte map node, two key strings and
+        // its slot in the array (32 bytes, more with the array's spare
+        // capacity) for 25 input bytes, about 28 bytes per input byte. The
+        // struct, the tree and its re-serialised copy are alive together:
+        // admit that first.
+        headroom(json.len().saturating_mul(96))?;
         // Deserialize the struct first: serde rejects duplicate known fields.
         let manifest: RecordingManifest =
             serde_json::from_str(json).map_err(RecordError::Manifest)?;
+        serde_json::from_str::<ManifestKeys>(json).map_err(|_| unsupported())?;
         let original: serde_json::Value =
             serde_json::from_str(json).map_err(RecordError::Manifest)?;
         if serde_json::to_value(&manifest).map_err(RecordError::Manifest)? != original {
-            return Err(unsupported()); // Includes unknown nested manifest fields.
+            return Err(unsupported()); // For example a null where a field is omitted.
         }
         if manifest.format_version != crate::FORMAT_VERSION
             || manifest.channels.len() != summary.channels.len()

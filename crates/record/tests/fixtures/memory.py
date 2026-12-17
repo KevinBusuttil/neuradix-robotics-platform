@@ -20,16 +20,16 @@ mode, outcome, peak resident memory and budget in MCAP_MEMORY_EVIDENCE.
 - An abort or any other signal is always a failure.
 
 The address-space sweep runs the same workloads under RLIMIT_AS at the listed
-caps. From 3 MiB above the binary's own start-up floor, every sampled cap must
-end in a full, correct success or in an explicit out-of-memory refusal. Below
-that, an abort by an infallible allocation no larger than the record cap plus
-64 KiB is recorded instead; the harness cannot tell which allocation it was,
-so the in-process budgeted-allocator tests (`exchange_memory.rs`) carry the
-per-allocation evidence. The floors are measured first and recorded. The
-window holds for these workloads only: the vendor read buffer grows, without a
-fallible reservation, for a record larger than any before it, so a file whose
-largest record comes late can abort far above the floor (residuals in
-WP-A06-MCAP-Exchange-Qualification.md).
+caps, from the binary's own start-up floor, which is measured first and
+recorded (for the CLI, the floor of `record inspect`, the command swept).
+Every sampled cap must end in a full, correct success or in an explicit
+out-of-memory refusal; an abort at any cap fails. That includes
+`late-large-record`, whose largest record comes last, after an archive has
+filled memory: the importer admits the growth of the vendor read buffer, and
+the vendor's parsed records, before they are allocated. Small allocations
+without a fallible path remain (residuals in
+WP-A06-MCAP-Exchange-Qualification.md); the in-process budgeted-allocator
+tests (`exchange_memory.rs`) carry the per-allocation evidence.
 
 Every check exits non-zero when it fails, also under `python -O`.
 """
@@ -176,6 +176,10 @@ measured("stream rep-lz4-incompressible-32mib",
          [binary, "stream", w("rep-lz4-incompressible-32mib")], "rep-lz4-incompressible-32mib", 64)
 measured("stream index-at-cap", [binary, "stream", w("index-at-cap")], "index-at-cap", 64)
 measured("archive index-at-cap", [binary, "archive", w("index-at-cap")], "index-at-cap", 64)
+measured("stream late-large-record", [binary, "stream", w("late-large-record")],
+         "late-large-record", 64)
+measured("archive late-large-record", [binary, "archive", w("late-large-record")],
+         "late-large-record", 64)
 measured("archive rep-lz4-128mib", [binary, "archive", w("rep-lz4-128mib")], "rep-lz4-128mib", 192)
 require(large <= small + 12 * 1024,
         f"streaming peak RSS grew by more than 12 MiB from 8 to 128 MiB: {small} -> {large} KiB")
@@ -203,39 +207,20 @@ def floor_mib(argv, accept):
     sys.exit(f"memory.py: check failed: {argv[0]} did not start under a 64 MiB cap")
 
 
-# Rust's message for an infallible allocation it could not make. Only an
-# allocation no larger than the record cap plus 64 KiB is exempt, and only
-# below floor + 3 MiB: the vendor parser's buffer for the next record and the
-# lz4 crate's frame buffers. A larger one, or any other signal, always fails.
-VENDOR_ABORT = re.compile(r"memory allocation of (\d+) bytes failed")
-RECORD_CAP = 2 << 20  # the importer example's record cap
-CLI_RECORD_CAP = 4 << 20  # McapImportLimits::default(), which the CLI uses
+# Rust's message for an allocation it could not make, which aborts.
+ABORT = re.compile(r"memory allocation of (\d+) bytes failed")
 
 
-def vendor_abort(output, record_cap):
-    match = VENDOR_ABORT.search(output)
-    return match is not None and int(match.group(1)) <= record_cap + (64 << 10)
-
-
-def sweep(label, argv, workload, caps, refusal, start, abort_below=0, must_succeed=(),
-          cli_run=False):
-    """Every cap at or above abort_below ends in a correct success or an explicit refusal.
-
-    From start to below abort_below, and only there, an infallible allocation
-    no larger than the record cap plus 64 KiB (the vendor parser's read buffer,
-    the lz4 crate's frame buffers) may abort the process; the outcome is
-    recorded.
-    """
+def sweep(label, argv, workload, caps, refusal, start, must_succeed=(), cli_run=False):
+    """Every cap from start ends in a correct success or an explicit refusal, never an abort."""
     outcomes = {}
     for mib in caps:
         if mib < start:
             continue
         code, output, _ = run(argv, limit=mib << 20, measure=False)
-        cap = CLI_RECORD_CAP if cli_run else RECORD_CAP
-        if code < 0 and mib < abort_below and vendor_abort(output, cap):
-            outcomes[mib] = "aborted within 3 MiB of the start-up floor"
-            continue
-        require(code >= 0, f"{label} under {mib} MiB: terminated by signal {-code}: {output[-300:]!r}")
+        aborted = ABORT.search(output)
+        require(code >= 0, f"{label} under {mib} MiB: terminated by signal {-code}"
+                f"{' (' + aborted.group(0) + ')' if aborted else ''}: {output[-300:]!r}")
         if code == 0:
             if cli_run:
                 cli_records(f"{label} under {mib} MiB", workload, output)
@@ -251,35 +236,30 @@ def sweep(label, argv, workload, caps, refusal, start, abort_below=0, must_succe
         require(outcomes.get(mib) == "success", f"{label} under {mib} MiB: {outcomes.get(mib)}")
     print(f"{label}: {outcomes}")
     evidence.append({"run": f"RLIMIT_AS sweep: {label}", "workload": workload,
-                     "start_mib": start, "abort_below_mib": abort_below,
-                     "outcomes_by_cap_mib": outcomes})
+                     "start_mib": start, "outcomes_by_cap_mib": outcomes})
 
 
 # The importer's start-up floor: an empty input is a prompt explicit error.
-# The vendor parser's read buffer grows by doubling, without a fallible
-# reservation, while a record larger than any before it is read, so its
-# allocation can approach twice that record (2 MiB records here); for these
-# workloads a cap up to 3 MiB
-# above the start-up floor may abort there; from that point on an abort fails
-# the check.
 floor = floor_mib([binary, "stream", "/dev/null"], lambda code: code == 1)
-abort_below = floor + 3
-print(f"importer start-up floor: {floor} MiB address space; aborts fail from {abort_below} MiB")
-evidence.append({"run": "importer start-up floor", "floor_mib": floor,
-                 "abort_below_mib": abort_below})
+print(f"importer start-up floor: {floor} MiB address space; an abort at any cap fails")
+evidence.append({"run": "importer start-up floor", "floor_mib": floor})
 OOM = ["OutOfMemory"]
-low = list(range(floor, abort_below + 2))
+low = list(range(floor, floor + 5))
 archive_caps = sorted(set(low) | set(range(16, 161, 16)) | {23, 57, 63, 97, 129, 131, 192})
 sweep("archive rep-lz4-128mib", [binary, "archive", w("rep-lz4-128mib")], "rep-lz4-128mib",
-      archive_caps, OOM, floor, abort_below, must_succeed=(192,))
+      archive_caps, OOM, floor, must_succeed=(192,))
 sweep("archive rep-raw-128mib", [binary, "archive", w("rep-raw-128mib")], "rep-raw-128mib",
-      low + [16, 64, 128], OOM, floor, abort_below)
+      low + [16, 64, 128], OOM, floor)
 for name in ("rep-lz4-128mib", "rep-raw-128mib", "dense-lz4", "index-at-cap",
-             "rep-lz4-incompressible-32mib"):
+             "rep-lz4-incompressible-32mib", "late-large-record"):
     sweep(f"stream {name}", [binary, "stream", w(name)], name, low + [12, 16, 24], OOM,
-          floor, abort_below, must_succeed=(16, 24))
+          floor, must_succeed=(16, 24))
 sweep("archive index-at-cap", [binary, "archive", w("index-at-cap")], "index-at-cap",
-      low + [12, 16, 24], OOM, floor, abort_below, must_succeed=(16, 24))
+      low + [12, 16, 24], OOM, floor, must_succeed=(16, 24))
+# Every cap from 16 to 40 MiB: before the read buffer's growth was admitted,
+# the late 1.8 MB chunk aborted at 28 and 29 MiB.
+sweep("archive late-large-record", [binary, "archive", w("late-large-record")],
+      "late-large-record", low + list(range(16, 41)), OOM, floor, must_succeed=(36, 40))
 
 if cli is not None:
     # UI queries use the CLI defaults (McapImportLimits::default(): 64 MiB
@@ -301,27 +281,34 @@ if cli is not None:
                  "rep-lz4-128mib", 96, over, cli_run=True)
     measured("cli record inspect rep-zstd-128mib", c("record", "inspect", w("rep-zstd-128mib")),
              "rep-zstd-128mib", 64, "only uncompressed and LZ4 are enabled", cli_run=True)
-    cli_floor = floor_mib([cli, "--version"], lambda code: code == 0)
-    # `--version` needs less than `record inspect`, which makes about 130 KiB
-    # more infallible allocations before importing, and the vendor read buffer
-    # grows up to the CLI's 4 MiB record cap. Either may abort just above the
-    # floor; from cli_floor + 3 on an abort fails, as for the importer.
-    cli_abort_below = cli_floor + 3
-    print(f"CLI start-up floor: {cli_floor} MiB address space; "
-          f"aborts fail from {cli_abort_below} MiB")
-    evidence.append({"run": "CLI start-up floor", "floor_mib": cli_floor,
-                     "abort_below_mib": cli_abort_below})
+    # The CLI sweeps start from the floor of the command they run. `record
+    # inspect` makes about 130 KiB more allocations than `--version` before it
+    # imports, and below its own floor it aborts there, before the importer;
+    # from that floor on, an abort fails.
+    version_floor = floor_mib([cli, "--version"], lambda code: code == 0)
+    cli_floor = floor_mib(c("record", "inspect", "/dev/null"), lambda code: code == 1)
+    print(f"CLI start-up floor: {version_floor} MiB (--version), {cli_floor} MiB "
+          "(record inspect); an abort at any cap from the latter fails")
+    evidence.append({"run": "CLI start-up floor", "floor_mib": version_floor})
+    evidence.append({"run": "CLI record inspect floor", "floor_mib": cli_floor})
     CLI_OOM = ["out of memory", over]
     sweep("cli record inspect rep-lz4-8mib", c("record", "inspect", w("rep-lz4-8mib")),
           "rep-lz4-8mib", [cli_floor, cli_floor + 1, 16, 20, 24, 32, 48, 64], CLI_OOM, cli_floor,
-          cli_abort_below, must_succeed=(32, 48, 64), cli_run=True)
+          must_succeed=(32, 48, 64), cli_run=True)
     sweep("cli record inspect rep-lz4-128mib", c("record", "inspect", w("rep-lz4-128mib")),
           "rep-lz4-128mib", [cli_floor, 16, 32, 48, 64, 80, 96, 128], CLI_OOM, cli_floor,
-          cli_abort_below, cli_run=True)
+          cli_run=True)
     measured("cli record inspect index-at-cap", c("record", "inspect", w("index-at-cap")),
              "index-at-cap", 64, cli_run=True)
     sweep("cli record inspect index-at-cap", c("record", "inspect", w("index-at-cap")),
           "index-at-cap", list(range(cli_floor, cli_floor + 6)) + [20, 24, 32], CLI_OOM,
-          cli_floor, cli_abort_below, must_succeed=(24, 32), cli_run=True)
+          cli_floor, must_succeed=(24, 32), cli_run=True)
+    measured("cli record inspect late-large-record",
+             c("record", "inspect", w("late-large-record")), "late-large-record", 96,
+             cli_run=True)
+    sweep("cli record inspect late-large-record",
+          c("record", "inspect", w("late-large-record")), "late-large-record",
+          list(range(cli_floor, cli_floor + 5)) + list(range(24, 57, 2)), CLI_OOM, cli_floor,
+          must_succeed=(56,), cli_run=True)
 
 print("MCAP_MEMORY_EVIDENCE=" + json.dumps({"m02_08": legacy, "m02_09": evidence}, sort_keys=True))

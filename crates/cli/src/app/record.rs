@@ -147,12 +147,18 @@ pub fn inspect(file: &Path, limits: NativeReadLimits) -> Result<Outcome, AppErro
             "inputBytes": summary.stats().input_bytes, "retainedBytes": archive.retained_bytes(),
         });
         // Preserve the historical digest only where the checked projection is
-        // lossless. A foreign archive still inspects, with no legacy digest claim.
-        output["digest"] = archive
-            .try_into_recording()
-            .ok()
-            .map(|recording| json!(replay_digest(&recording)))
-            .unwrap_or(Value::Null);
+        // lossless. A foreign archive still inspects, with no legacy digest
+        // claim; a refused allocation is an error, not a foreign archive.
+        output["digest"] = match archive.try_into_recording() {
+            Ok(recording) => json!(replay_digest(&recording)),
+            Err(neuradix_record::RecordError::Io(e)) => {
+                return Err(AppError::message(
+                    ExitCode::GeneralFailure,
+                    format!("invalid MCAP: {e}"),
+                ));
+            }
+            Err(_) => Value::Null,
+        };
         return Ok(Outcome::new(output));
     }
     let loaded = decode(file, input, magic, limits)?;

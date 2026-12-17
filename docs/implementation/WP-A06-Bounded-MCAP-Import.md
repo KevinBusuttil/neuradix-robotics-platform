@@ -111,10 +111,16 @@ Counters and offsets use checked arithmetic or are dominated by a validated
 smaller count. The input consumes at most its budget plus one EOF probe byte.
 Parser insertion requests are capped; actual reads are at most 64 KiB. Parser
 record scratch and vector capacity can exceed a single read size. The vendor
-read buffer grows by doubling while a record larger than any before it is
-read, so its allocation can approach twice that record and exceed the record
-cap: M02.09 measured a 2,098,784-byte request for a 1.8 MB record under the
-importer example's 2 MiB (2,097,152-byte) cap. LZ4 has native bounded block/context scratch in addition to the
+read buffer must hold the largest record so far. Before M02.09 it grew by
+doubling, without a fallible path, while a record larger than any before it
+was read: a 2,098,784-byte request for a 1.8 MB record, above the importer
+example's 2 MiB (2,097,152-byte) cap, aborted the process. Since M02.09 the
+importer grows it itself, once per record larger than any before it, after a
+probe has admitted at most about twice that record (the bound is in the
+[exchange qualification](WP-A06-MCAP-Exchange-Qualification.md#constrained-memory-and-failed-finalisation)).
+It grows to the record's declared length at the record's first read, so that
+length, up to the record cap, is made resident before its bytes arrive.
+LZ4 has native bounded block/context scratch in addition to the
 decoded chunk. The adapter does not advertise its logical counters as exact RSS.
 
 Since M02.09 ([exchange qualification](WP-A06-MCAP-Exchange-Qualification.md), in
@@ -132,9 +138,12 @@ output is reserved, and one that decodes short is malformed. A refused
 allocation for a new schema's data, an archive payload or index copy, the
 archive's message and auxiliary lists, a decoded LZ4 chunk (including liblz4's
 own) or the legacy projection's record list is `Io(OutOfMemory)`, not an abort.
-Other allocations can still abort under a memory cap: the vendor read buffer,
-the `lz4` crate's decoder buffer and the definition maps (see the qualification
-note's residuals). A message index's retained charge no longer includes 128
+So is a shortage for the allocations with no fallible path, which are admitted
+first by a probe: the vendor read buffer, the vendor parser's strings and maps,
+the `lz4` crate's decoder buffer, the legacy manifest parse (once unknown
+manifest fields have been refused) and this crate's own table entries. Every
+record but a message is probed; a malformed message's error text is still
+allocated without a fallible path (see the qualification note's residuals). A message index's retained charge no longer includes 128
 bytes per entry, so `retained_bytes()` and `record inspect`'s `retainedBytes`
 are lower for files that carry indexes.
 
@@ -190,7 +199,8 @@ limits. Native `.nrec` loading in the CLI is bounded by M02.08, integrated on `m
 
 CLI MCAP loading uses a File instead of whole-file `read_to_end`. `record inspect`
 supports generic archives, reports schema/encoding/metadata/raw-time semantics,
-and returns a null legacy digest when conversion is unsupported. `replay run`,
+and returns a null legacy digest when conversion is unsupported; since M02.09 a
+conversion refused for memory is an error instead. `replay run`,
 `explain` and export require the checked legacy view and reject incompatible
 archives. The minimal-depth-stream example demonstrates the new boundary.
 

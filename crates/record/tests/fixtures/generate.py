@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+import zlib
 
 from mcap.records import Chunk
 from mcap.stream_reader import StreamReader
@@ -314,6 +315,50 @@ def index_at_cap(path, record_cap):
             "compression": "none", "chunked": False}
 
 
+def late_large_record(path, early=400, late=30, size=60_000):
+    """Raw chunks of two messages, then one chunk of `late` messages, built with struct.
+
+    The last chunk (about 1.8 MB) is larger than any record before it, so a
+    reader whose buffer grows to the largest record so far must grow once
+    more at the end, after an archive has filled memory with everything else.
+    """
+    def record(op, body):
+        return struct.pack("<BQ", op, len(body)) + body
+
+    def string(text):
+        return struct.pack("<I", len(text)) + text
+
+    def chunk(first, count):
+        inner, digest_parts = [], []
+        for i in range(first, first + count):
+            data = bytes([i % 251]) * size
+            inner.append(record(5, struct.pack("<HIQQ", 1, i, i, i + 7) + data))
+            digest_parts.append(struct.pack("<HIQQQ", 1, i, i, i + 7, size) + data)
+        plain = b"".join(inner)
+        body = (struct.pack("<QQQI", first, first + count - 1, len(plain), zlib.crc32(plain))
+                + string(b"") + struct.pack("<Q", len(plain)) + plain)
+        return record(6, body), digest_parts
+
+    digest = hashlib.sha256()
+    out = [b"\x89MCAP0\r\n", record(1, string(b"late-large-record") + string(b"generate.py")),
+           record(4, struct.pack("<HH", 1, 0) + string(b"/late") + string(b"opaque")
+                  + struct.pack("<I", 0))]
+    sizes = []
+    for first, count in [(i, 2) for i in range(0, early, 2)] + [(early, late)]:
+        data, parts = chunk(first, count)
+        out.append(data)
+        sizes.append(len(data))
+        for part in parts:
+            digest.update(part)
+    require(sizes[-1] > 10 * max(sizes[:-1]), "the last chunk is the largest record by far")
+    out += [record(0x0F, struct.pack("<I", 0)), record(2, bytes(20)), b"\x89MCAP0\r\n"]
+    path.write_bytes(b"".join(out))
+    count = early + late
+    return {"messages": count, "channels": {"1": count}, "digest": digest.hexdigest(),
+            "bytes": path.stat().st_size, "payload_mib": count * size / (1 << 20),
+            "compression": "none", "chunked": True, "largest_record": sizes[-1] - 9}
+
+
 def records_of(data):
     """Outer (opcode, start, end) ranges, parsed with struct only."""
     pos, out = 8, []
@@ -392,6 +437,7 @@ def main():
         expected["dense-lz4"] = dense_memory(args.memory / "dense-lz4.mcap", 200_000)
         # The importer example's record cap is 2 MiB.
         expected["index-at-cap"] = index_at_cap(args.memory / "index-at-cap.mcap", 2 << 20)
+        expected["late-large-record"] = late_large_record(args.memory / "late-large-record.mcap")
         refusal_workloads(args.memory, args.memory / "rep-lz4-128mib.mcap")
         (args.memory / "expected.json").write_text(json.dumps(expected, indent=1, sort_keys=True))
 

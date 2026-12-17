@@ -343,5 +343,41 @@ fn ui_queries_over_mcap_stay_within_their_budgets() {
     for (name, list) in &outcomes {
         eprintln!("RLIMIT_AS {name}: {}", list.join(", "));
     }
+
+    // The lowest cap at which `record inspect` succeeds, found by bisection,
+    // must print the whole report, legacy digest included: a projection that
+    // does not fit is a refusal, not a foreign archive's null digest.
+    let (inspect, args) = commands(&near, &out).swap_remove(0);
+    assert!(
+        ParsedEnvelope::parse(&uncapped[inspect])
+            .unwrap()
+            .data_field("digest")
+            .is_some_and(|d| d.is_string()),
+        "the uncapped report has a digest"
+    );
+    let first = &outcomes[inspect];
+    assert_eq!(first[0], "16 MiB: out of memory");
+    assert_eq!(first[first.len() - 1], "256 MiB: ok");
+    let (mut refused, mut complete) = (16u64, 256u64);
+    while complete - refused > 1 {
+        let mid = (refused + complete) / 2;
+        let (code, stdout) = neuradix(&args, Some(mid << 10));
+        match code {
+            0 => {
+                assert_eq!(stdout, uncapped[inspect], "{inspect} under {mid} MiB");
+                complete = mid;
+            }
+            1 => {
+                let error = ParsedEnvelope::parse(&stdout).unwrap().errors.join("; ");
+                assert!(
+                    error.contains("out of memory"),
+                    "{inspect} {mid} MiB: {error}"
+                );
+                refused = mid;
+            }
+            other => panic!("{inspect} under {mid} MiB ended with {other}: {stdout}"),
+        }
+    }
+    eprintln!("{inspect}: refused under {refused} MiB, complete under {complete} MiB");
     std::fs::remove_dir_all(&dir).unwrap();
 }
