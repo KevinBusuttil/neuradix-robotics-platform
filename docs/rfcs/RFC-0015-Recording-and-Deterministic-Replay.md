@@ -158,7 +158,7 @@ See [A07 policy, limits and evidence](../implementation/WP-A07-Program-Replay-Ru
 
 - Status: Proposed in milestone step M02.08, not adopted. Proposed owner: Data/recording;
   independent reviewer: Runtime/test. Adoption goes through design review; this amendment does not
-  approve itself. The code it describes is built and in review on a branch; it is not integrated.
+  approve itself. The code it describes is integrated on `main` at `a9ee98e` (PR #49).
 
 Every command that loads a recording (`record inspect`, `replay run`, `record export`,
 `explain command`, `studio timeline` and `studio series`) and `record migrate` read native input

@@ -128,7 +128,7 @@ impl McapImportLimits {
         usize,
         1,
         65_536,
-        "entries per map/array (1..=65,536)."
+        "entries per map/array (1..=65,536). Message-index arrays are exempt: they are bounded by the record cap and retained opaquely, without a per-entry charge."
     );
     budget!(
         state_bytes,

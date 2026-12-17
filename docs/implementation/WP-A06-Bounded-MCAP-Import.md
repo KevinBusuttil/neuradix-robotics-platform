@@ -102,7 +102,7 @@ applies independently. Equality passes; an increment beyond a budget fails.
 | Messages | 1,000,000 | 1–10,000,000 |
 | Unique schemas | 4,096 | 1–65,535 |
 | Unique channels | 4,096 | 1–65,536 |
-| Entries per map/array | 4,096 | 1–65,536 |
+| Entries per map/array, except message-index arrays (since M02.09) | 4,096 | 1–65,536 |
 | Accounted persistent definition bytes | 4 MiB | 1 KiB–256 MiB |
 | Accounted archive bytes | 64 MiB | 1 KiB–1 GiB |
 
@@ -110,12 +110,37 @@ Lengths are checked before parser allocation and before chunk allocation.
 Counters and offsets use checked arithmetic or are dominated by a validated
 smaller count. The input consumes at most its budget plus one EOF probe byte.
 Parser insertion requests are capped; actual reads are at most 64 KiB. Parser
-record scratch and vector capacity can exceed a single read size, bounded by
-the record cap. LZ4 has native bounded block/context scratch in addition to the
+record scratch and vector capacity can exceed a single read size. The vendor
+read buffer grows by doubling while a record larger than any before it is
+read, so its allocation can approach twice that record and exceed the record
+cap: M02.09 measured a 2,098,784-byte request for a 1.8 MB record under the
+importer example's 2 MiB (2,097,152-byte) cap. LZ4 has native bounded block/context scratch in addition to the
 decoded chunk. The adapter does not advertise its logical counters as exact RSS.
 
+Since M02.09 ([exchange qualification](WP-A06-MCAP-Exchange-Qualification.md), in
+review): message-index arrays are not subject to the entries cap; their 16-byte
+entries are bounded by the record cap and charged as body + 512 bytes. After
+preflight has checked their structure they are kept as opaque wire bytes and
+never expanded into an entry vector. A record over the record cap is
+`ImportLimit { kind: "record bytes" }`, refused before it is read, no longer a
+malformed-input message. That includes a declared length above the 64 MiB
+ceiling and an oversized DataEnd or Footer: MCAP lengths are u64 and records
+may be extended, so no length is malformed in itself. A repeated schema
+is compared in place, and a new one is copied only after its charge is admitted.
+An LZ4 chunk that advertises more than its blocks can hold is refused before its
+output is reserved, and one that decodes short is malformed. A refused
+allocation for a new schema's data, an archive payload or index copy, the
+archive's message and auxiliary lists, a decoded LZ4 chunk (including liblz4's
+own) or the legacy projection's record list is `Io(OutOfMemory)`, not an abort.
+Other allocations can still abort under a memory cap: the vendor read buffer,
+the `lz4` crate's decoder buffer and the definition maps (see the qualification
+note's residuals). A message index's retained charge no longer includes 128
+bytes per entry, so `retained_bytes()` and `record inspect`'s `retainedBytes`
+are lower for files that carry indexes.
+
 Retained charges are wire body bytes + 512 bytes per semantic object + 128 bytes
-per map/array entry, plus the copied metadata-name key, before copying into the archive. Definitions have a separate
+per map/array entry (message-index arrays excepted since M02.09), plus the
+copied metadata-name key, before copying into the archive. Definitions have a separate
 persistent budget; named metadata consumes it too. The allowances cover object,
 tree-node and vector-growth storage for the qualified host workload; allocator,
 parser, temporary definition copies and native decoder overhead remain separate.
@@ -160,8 +185,8 @@ larger inputs must opt into larger validated limits or streaming. Native `.nrec`
 and the buffered MCAP writer were unchanged by this increment. PR #15
 (`3e47e7f`) later replaced the buffered writer with the
 [bounded streaming writer](WP-A06-Bounded-MCAP-Writer.md) and its validated
-limits. Native `.nrec` loading in the CLI is bounded by M02.08, in review and not
-integrated: see [bounded native reads](WP-A06-Bounded-Native-Read.md).
+limits. Native `.nrec` loading in the CLI is bounded by M02.08, integrated on `main` at
+`a9ee98e` (PR #49): see [bounded native reads](WP-A06-Bounded-Native-Read.md).
 
 CLI MCAP loading uses a File instead of whole-file `read_to_end`. `record inspect`
 supports generic archives, reports schema/encoding/metadata/raw-time semantics,
