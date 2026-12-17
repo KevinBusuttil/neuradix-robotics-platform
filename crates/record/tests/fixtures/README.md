@@ -45,21 +45,28 @@ representative workloads (`rep-lz4-8mib`, `rep-lz4-128mib`, `rep-raw-128mib`,
 `rep-zstd-128mib`, and `rep-lz4-incompressible-32mib`, whose every payload is its
 own SHAKE-256 stream), 200,000 tiny messages in one channel (`dense-lz4`), a file
 built with `struct` whose one message index fills the importer example's 2 MiB
-record cap (`index-at-cap`), corrupt, truncated and bad-length copies of
-`rep-lz4-128mib`, and `expected.json` with each
+record cap (`index-at-cap`), a file built with `struct` whose largest record, a
+1.8 MB raw chunk, comes last (`late-large-record`, added by the M02.09 late-abort
+fix, PR #51), corrupt, truncated and bad-length copies of `rep-lz4-128mib`, and
+`expected.json` with each
 workload's message count, per-channel counts and digest. `memory.py` measures the
 importing child using Linux `/usr/bin/time`, excluding fixture generation. Each
 child has a 30-second timeout; the CI wrapper adds an outer timeout. Budgets: 64 MiB
-peak RSS for streaming and its refusals and 192 MiB for 128 MiB materialization;
-streaming growth between workloads must be at most 12 MiB. Every importer success
-on a representative workload must reproduce the generator's digest (the three
-unchanged M02.08 runs are checked for exit status and peak only), and every CLI
-success its record and per-channel counts. The script then sweeps address-space caps
-(`RLIMIT_AS`) and, with `--cli NEURADIX`, measures the CLI's MCAP queries (96 MiB
-for a refusal at the default import limits). Within 3 MiB of each binary's
-measured start-up floor, and only there, an abort by an infallible allocation no
-larger than the record cap plus 64 KiB is recorded instead of failing. That window
-is observed for these workloads at the sampled caps, not a bound for every file. See the
+peak RSS for streaming and its refusals, for the archives of `index-at-cap` and
+`late-large-record` and for the CLI's other queries; 192 MiB for 128 MiB
+materialization; and 96 MiB for the CLI's refusals at the default import limits and
+its `record inspect` of `late-large-record`. Streaming growth between workloads must
+be at most 12 MiB. Every importer success on a representative workload must
+reproduce the generator's digest (the three unchanged M02.08 runs are checked for
+exit status and peak only), and every CLI success its record and per-channel counts.
+The script then sweeps address-space caps (`RLIMIT_AS`) and, with `--cli NEURADIX`,
+measures the CLI's MCAP queries. From each binary's measured floor (the importer's
+start-up floor; for the CLI, the floor of `record inspect`, the command swept, which
+can need more than `--version`), every sampled cap must end in a correct success or
+an explicit out-of-memory refusal; an abort at any cap fails. Before the importer admitted
+its late allocations (the M02.09 late-abort fix, PR #51, in review), aborts within 3 MiB of the floor were tolerated,
+and `late-large-record` aborted far above it. The sweeps cover these workloads
+at the sampled caps, not every file. See the
 [A06 evidence](../../../../docs/implementation/WP-A06-Bounded-MCAP-Import.md) and the
 [exchange qualification](../../../../docs/implementation/WP-A06-MCAP-Exchange-Qualification.md)
 for actual measurements and their limitations.

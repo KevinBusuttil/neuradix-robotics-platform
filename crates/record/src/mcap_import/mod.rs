@@ -51,6 +51,88 @@ fn fallible_push<T>(items: &mut Vec<T>, item: T) -> Result<()> {
     items.push(item);
     Ok(())
 }
+/// Room kept above each [`headroom`] estimate for the small allocations
+/// around it: map nodes, error values, a definition's table entry.
+const HEADROOM_SLACK: usize = 64 << 10;
+/// Check that the host will provide `bytes` (plus a small slack) now, and give
+/// them back. Placed before work that allocates without a fallible path (the
+/// vendor parser's read buffer and parsed records, the `lz4` crate's decoder
+/// buffer, serde_json), so that a shortage is an explicit refusal here rather
+/// than an abort there. Against a live-byte budget this is exact. Under an
+/// address-space limit it is a margin, not a guarantee: allocators differ in
+/// overhead and in how they reuse what was just freed.
+pub(crate) fn headroom(bytes: usize) -> Result<()> {
+    let mut probe = Vec::<u8>::new();
+    probe
+        .try_reserve_exact(bytes.saturating_add(HEADROOM_SLACK))
+        .map_err(|_| out_of_memory())?;
+    // An allocation that nothing uses may be optimised away, and the check
+    // with it.
+    std::hint::black_box(probe.as_mut_ptr());
+    Ok(())
+}
+
+/// Consumed bytes the vendor parser keeps before it compacts its buffer.
+const COMPACTION: usize = 4096;
+/// The vendor parser reads into one buffer of its own, which grows without a
+/// fallible path to hold the largest record so far: a record larger than any
+/// before it, arriving once memory is spent, would abort there. This importer
+/// grows that buffer itself instead, after [`headroom`] has admitted the
+/// growth, so that the parser's own reads never reallocate it.
+///
+/// The bound relies on the pinned mcap 0.25.0 `LinearReader` and on `Vec`:
+/// each read request is exactly the bytes still missing, and this importer
+/// never reads more; consumed bytes are compacted away once more than 4 KiB
+/// of them precede fewer unread ones; an insert of `n` bytes resizes the
+/// buffer to its unread end plus `n`; and a `Vec` that must grow reserves the
+/// larger of twice its capacity and what is required. So an insert of `n`
+/// needs at most 4 KiB, plus the bytes read since the parser last yielded a
+/// record (which bounds what it holds unread), plus `n`.
+///
+/// The buffer grows to a record's declared length in one step, at its first
+/// read, and `Vec` fills it with zeros: a length with nothing behind it is
+/// made resident up to the record cap. Growing in steps with the bytes
+/// delivered would avoid that, but each step would hold the old buffer beside
+/// a probe for twice it: about 1.6 times the record at the last step, against
+/// about one record in a single step when the record's bound exceeds twice the
+/// previous reservation, as for a record far larger than any before it. A
+/// record nearer the largest so far is probed at up to twice its bound beside
+/// the old buffer either way.
+#[derive(Default)]
+struct ReadBuffer {
+    /// The parser's buffer holds at least this much without reallocating.
+    holds: usize,
+    /// It has reserved at most this much.
+    reserved: usize,
+    /// Bytes read since the parser last yielded a record.
+    since_record: usize,
+}
+impl ReadBuffer {
+    /// The slice to read the next `size` bytes into, for a request of `need`
+    /// bytes with `left` input bytes still admitted.
+    fn slice<'p>(
+        &mut self,
+        parser: &'p mut LinearReader,
+        size: usize,
+        need: usize,
+        left: usize,
+    ) -> Result<&'p mut [u8]> {
+        // Enough for the whole request: later reads towards it fit as well.
+        let want = COMPACTION + self.since_record + need.min(left);
+        if want <= self.holds {
+            return Ok(parser.insert(size));
+        }
+        // Inserting `want` resizes to at most `most`. If that reallocates, the
+        // new reservation is `most` or twice the old one, which was itself
+        // below `most`.
+        let most = COMPACTION + self.since_record + want;
+        let grown = most.max(2 * self.reserved.min(most));
+        headroom(grown)?;
+        self.holds = want;
+        self.reserved = self.reserved.max(grown);
+        Ok(&mut parser.insert(want)[..size])
+    }
+}
 
 /// Successful streaming result with bounded complete definitions and counters.
 #[derive(Debug, Clone)]
@@ -201,7 +283,14 @@ impl State {
             self.limits.records,
             "records",
         )?;
-        let charge = preflight::validate(op, data, self.limits)?;
+        let preflight::Cost { charge, heap } = preflight::validate(op, data, self.limits)?;
+        // The vendor parse allocates its strings and maps without a fallible
+        // path; admit them first, with slack for what this importer then
+        // allocates without one: table entries and error values. A message
+        // allocates nothing here but an error's text.
+        if op != 5 {
+            headroom(heap)?;
+        }
         if !self.started && op != 1 {
             return Err(malformed("header must be first"));
         }
@@ -324,6 +413,9 @@ impl State {
                         ordinal,
                         accounted_bytes: charge,
                     })?;
+                    // The copy may have spent the slack admitted with the
+                    // parse; admit the table's entry again.
+                    headroom(0)?;
                     self.summary.schemas.insert(schema.id, schema);
                 }
             }
@@ -611,6 +703,7 @@ pub fn import_mcap(
         offset_groups: std::collections::BTreeSet::new(),
         legacy_interleaved_summary: false,
     };
+    let mut buffer = ReadBuffer::default();
     while let Some(event) = parser.next_event() {
         // The parser enforces the record cap first; report it as the policy
         // refusal it is, like every other budget, not as malformed input.
@@ -643,17 +736,18 @@ pub fn import_mcap(
                     }
                     parser.notify_read(0);
                 } else {
-                    let size = need
-                        .clamp(1, 64 << 10)
-                        .min(left.min(usize::MAX as u64) as usize);
+                    let left = left.min(usize::MAX as u64) as usize;
+                    let size = need.clamp(1, 64 << 10).min(left);
                     state.summary.stats.read_buffer_bytes =
                         state.summary.stats.read_buffer_bytes.max(size);
-                    let n = input.read(parser.insert(size))?;
+                    let n = input.read(buffer.slice(&mut parser, size, need, left)?)?;
+                    buffer.since_record += n;
                     state.summary.stats.input_bytes += n as u64;
                     parser.notify_read(n);
                 }
             }
             LinearReadEvent::Record { opcode, data } => {
+                buffer.since_record = 0;
                 state.record(opcode, data, false, &mut visit)?
             }
         }
