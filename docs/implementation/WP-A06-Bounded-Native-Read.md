@@ -197,9 +197,10 @@ host the refusals peaked at 7.9 MiB (8,044 KiB) and the small successes after th
 - Reports for a manifest at its cap are large: `record inspect` and `studio timeline` print every
   listing, about 129,000 entries here.
 - MCAP input keeps the import budgets of WP-A06's bounded import; MCAP from a pipe still fails.
-- The independent reader of M02.09 (in review; see
-  [MCAP exchange qualification](WP-A06-MCAP-Exchange-Qualification.md)), broader interchange and
-  scale qualification under ACC-08 and the independent Runtime/test review remain.
+- M02.09 (integrated at `a252d9b`, PR #50; see
+  [MCAP exchange qualification](WP-A06-MCAP-Exchange-Qualification.md)) adds the independent
+  reader. Broader interchange and scale qualification under ACC-08 and the independent
+  Runtime/test review remain.
 
 ## Verification
 

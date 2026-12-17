@@ -1,7 +1,10 @@
 # WP-A06 — Independent MCAP exchange qualification
 
-**Status:** built in milestone step M02.09, in review on branch `claude/modest-clarke-leqhcd`. Not
-integrated. WP-A06 and ACC-08 stay partial: the independent Runtime/test review is pending, and
+**Status:** built in milestone step M02.09 and integrated on `main` at `a252d9b` ([PR #50](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/50)). The
+late-abort fix described below (the importer's admissions of its late allocations, the late cases,
+`record inspect`'s refusal and the measurements taken with them; migration rows marked *(PR #51)*)
+is in review in [PR #51](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/51).
+WP-A06 and ACC-08 stay partial: the independent Runtime/test review is pending, and
 customer-scale evidence is not observed (see [Customer scale](#customer-scale-pending)). The
 progress record is [Delivery Status, M02.09](Delivery-Status.md#m0209--wp-a06--qualify-independent-mcap-exchange).
 
@@ -234,9 +237,11 @@ refused with a `WriteLimit` before finishing; widen `McapWriteLimits` for such f
   is built after loading with allocations that cannot fail explicitly, so between the loader's need
   and the report's (64 and 128 MiB here, where `studio timeline` succeeded) it aborts with SIGABRT and
   writes nothing. `record inspect` of the 70,393-record file is also bisected between 16 and
-  256 MiB: it refuses with "out of memory" under 44 MiB and is complete under 45 MiB. With its old
-  handling restored, the bisection found a cap (42 MiB) at which it succeeded with `"digest": null`
-  because the legacy projection was refused for memory; the test fails on that. A failed
+  256 MiB: it refuses with "invalid MCAP: recording i/o error: out of memory" under 44 MiB and is
+  complete under 45 MiB. With its old handling restored, the bisection found a cap (42 MiB) at which
+  it succeeded with `"digest": null` because the legacy projection was refused for memory; the test
+  fails on that, and on the projection's earlier message ("invalid MCAP: out of memory") at the
+  same cap. A failed
   `record export` leaves its destination as it was, with no partial file.
 - **Failed finalisation:** a sink that fails after N bytes, for N below the export's length, leaves
   a partial file that is rejected. The official reader rejected each of the 438 such N among the
@@ -315,11 +320,11 @@ measured.
 | An LZ4 chunk that advertises more than its blocks can hold is refused as malformed before its output is reserved, and one that decodes short is malformed, not `Io(UnexpectedEof)` | Code that matched the I/O error | Match the malformed-input error |
 | A repeated schema is compared in place; a new one is copied after its charge is admitted | None | None |
 | A refused allocation for a new schema's data, the archive's payload and index copies or its message and auxiliary lists, a decoded LZ4 chunk or the projection's record list is `Io(OutOfMemory)`, not an abort | Callers under memory limits | Handle the I/O error; small allocations can still abort (see [Residuals](#residuals)) |
-| The importer grows the vendor parser's read buffer itself, and probes for memory before every record but a message (which covers the vendor's parse and an LZ4 chunk's decoder), before a new schema's table entry and before the projection's manifest parse. A shortage there is `Io(OutOfMemory)` where it was an abort. A probe also asks for more than the work may use (up to twice the largest record for the buffer, and slack), so an import that fitted with little room to spare can now be refused | Callers under memory limits | Handle the I/O error; allow about twice the largest record of address space above what the import holds |
-| `record inspect` on a Neuradix-profile file whose legacy projection is refused for memory fails (exit 1, "invalid MCAP: … out of memory"); it printed `"digest": null` and succeeded | Scripts that run `record inspect` under a memory limit | Treat it as a refusal; a null digest now means only that the archive cannot be projected |
-| A manifest with an unknown field is refused before its value tree is built; the outcome, `UnsupportedMcap`, is unchanged | None | None |
-| A record's declared length, up to the record cap, is made resident at its first read, before its bytes arrive (a 17-byte file declaring the 4 MiB default peaks at 4,276,274 live heap bytes); near a cap a truncated file can be `Io(OutOfMemory)` rather than truncated | Callers with memory budgets, or that match the truncation error | Budget the record cap per import; handle either error |
-| Peak RSS can be higher: streamed by about 1.2 to 1.4 MiB, depending on glibc's mmap threshold, and the CLI's `index-at-cap` query by about 600 KiB (measured above) | Memory budgets set from earlier measurements | Re-measure, or keep a margin |
+| *(PR #51)* The importer grows the vendor parser's read buffer itself, and probes for memory before every record but a message (which covers the vendor's parse and an LZ4 chunk's decoder), before a new schema's table entry and before the projection's manifest parse. A shortage there is `Io(OutOfMemory)` where it was an abort. A probe also asks for more than the work may use (up to twice the largest record for the buffer, and slack), so an import that fitted with little room to spare can now be refused | Callers under memory limits | Handle the I/O error; allow about twice the largest record of address space above what the import holds |
+| *(PR #51)* `record inspect` on a Neuradix-profile file whose legacy projection is refused for memory fails (exit 1, "invalid MCAP: recording i/o error: out of memory", as when an import is refused for memory); it printed `"digest": null` and succeeded | Scripts that run `record inspect` under a memory limit | Treat it as a refusal; a null digest now means only that the archive cannot be projected |
+| *(PR #51)* A manifest with an unknown field is refused before its value tree is built; the outcome, `UnsupportedMcap`, is unchanged | None | None |
+| *(PR #51)* A record's declared length, up to the record cap, is made resident at its first read, before its bytes arrive (a 17-byte file declaring the 4 MiB default peaks at 4,276,274 live heap bytes); near a cap a truncated file can be `Io(OutOfMemory)` rather than truncated | Callers with memory budgets, or that match the truncation error | Budget the record cap per import; handle either error |
+| *(PR #51)* Peak RSS can be higher: streamed by about 1.2 to 1.4 MiB, depending on glibc's mmap threshold, and the CLI's `index-at-cap` query by about 600 KiB (measured above) | Memory budgets set from earlier measurements | Re-measure, or keep a margin |
 
 No stored data or no_std crate changes. Within the limits, the CLI's only changes are the lower `retainedBytes` and, under a memory cap, `record inspect`'s refusal above.
 

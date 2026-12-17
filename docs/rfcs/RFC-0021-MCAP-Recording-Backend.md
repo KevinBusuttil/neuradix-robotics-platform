@@ -4,7 +4,7 @@
 - Authoritative plan: [Implementation Plan v0.4](../Neuradix_Implementation_Plan_v0.4.md)
 - Crate: `neuradix-record`; CLI: `record inspect`, `record export`
 - Related: [RFC-0015](RFC-0015-Recording-and-Deterministic-Replay.md)
-- Evidence: [bounded import](../implementation/WP-A06-Bounded-MCAP-Import.md), [bounded writer](../implementation/WP-A06-Bounded-MCAP-Writer.md), [exchange qualification](../implementation/WP-A06-MCAP-Exchange-Qualification.md) (M02.09, in review)
+- Evidence: [bounded import](../implementation/WP-A06-Bounded-MCAP-Import.md), [bounded writer](../implementation/WP-A06-Bounded-MCAP-Writer.md), [exchange qualification](../implementation/WP-A06-MCAP-Exchange-Qualification.md) (M02.09, integrated at `a252d9b`, PR #50; late-abort fix in review, PR #51)
 
 ## Problem and decision
 
@@ -107,7 +107,7 @@ container exchange: uncompressed records/chunks and LZ4, with complete schemas,
 metadata and separate source/log times. Timed adversarial tests and Linux peak-RSS
 workloads check declared bounds. Local round-trips remain compatibility evidence.
 The evidence document records exact verification and unsupported platforms.
-M02.09 (in review) adds representative multi-channel profiles, the official
+M02.09 (integrated at `a252d9b`, PR #50) adds representative multi-channel profiles, the official
 reader of a full round trip, a detection matrix for the CRC and Statistics a file
 carries, constrained-memory and failed-finalisation checks and separate streaming,
 archive and UI-query limits. Message-index arrays are bounded by the record cap

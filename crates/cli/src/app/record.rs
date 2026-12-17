@@ -151,7 +151,7 @@ pub fn inspect(file: &Path, limits: NativeReadLimits) -> Result<Outcome, AppErro
         // claim; a refused allocation is an error, not a foreign archive.
         output["digest"] = match archive.try_into_recording() {
             Ok(recording) => json!(replay_digest(&recording)),
-            Err(neuradix_record::RecordError::Io(e)) => {
+            Err(e @ neuradix_record::RecordError::Io(_)) => {
                 return Err(AppError::message(
                     ExitCode::GeneralFailure,
                     format!("invalid MCAP: {e}"),

@@ -37,7 +37,7 @@ Step counts measure how work is organised, not percentage complete.
 | M02.06 | WP-A08 · Bind a validated graph to runtime authority | Built: declared actuator paths on resolved graphs and a host binding crate that joins them, through a reviewed deployment, to the A04 reserved grant; no scheduler, board or embedded binding; RFC-0019 amendment drafted as Proposed, not adopted | Integrated on `main` at `5d616ce` (PR #47) | Evidence pending: independent Runtime review, then adoption of the RFC-0019 amendment through design review | Contracts/runtime, to be named | M02.07 |
 | M02.07 | WP-A05 · Bound extension resource use as a group | Built: an opt-in cgroup v2 leaf per worker launch with a supervisor-checked lifetime CPU budget for the whole tree, an optional kernel memory limit and whole-leaf cleanup; an unconfigured worker is unchanged; RFC-0018 amendment drafted as Proposed, not adopted | Integrated on `main` at `40e1a4f` (PR #48) | Evidence pending: independent Runtime review, then adoption of the RFC-0018 amendment through design review | Runtime/SDK, to be named | M02.08 |
 | M02.08 | WP-A06 · Bound all native recording entry points | Built: the six commands that load a recording and `record migrate` read native input through one bounded reader that refuses an oversized regular file from its size, caps container bytes, records and the manifest, and reads pipes; reports over repeated manifest channels take linear work; RFC-0015 amendment drafted as Proposed, not adopted | Integrated on `main` at `a9ee98e` (PR #49) | Evidence pending: independent Runtime/test review, then adoption of the RFC-0015 amendment through design review | Data/recording, to be named | M02.09 |
-| M02.09 | WP-A06 · Qualify independent MCAP exchange | Built: representative independent fixtures (raw, LZ4 and refused Zstandard chunks; eight channels, five schema encodings, separate log and publish times), truncation, byte-flip and chunk-removal tests, with detection depending on the CRCs and Statistics a file carries, a round trip through the official Python reader, memory and address-space sweeps for streaming, archive and CLI queries, and importer fixes so its copies, lists, decoded chunks and new schemas refuse with `OutOfMemory` and its read buffer, parsed records, LZ4 decoder and manifest parse are admitted before they are allocated; small allocations without a fallible path remain | In review on `claude/modest-clarke-leqhcd` | Evidence pending: independent Runtime/test review; customer-scale workloads | Data/recording, to be named | M02.10 |
+| M02.09 | WP-A06 · Qualify independent MCAP exchange | Built: representative independent fixtures (raw, LZ4 and refused Zstandard chunks; eight channels, five schema encodings, separate log and publish times), truncation, byte-flip and chunk-removal tests, with detection depending on the CRCs and Statistics a file carries, a round trip through the official Python reader, memory and address-space sweeps for streaming, archive and CLI queries, and importer fixes so its copies, lists, decoded chunks and new schemas refuse with `OutOfMemory`; a late-abort fix (PR #51) admits its read buffer, parsed records, LZ4 decoder and manifest parse before they are allocated, leaving small allocations without a fallible path | Integrated on `main` at `a252d9b` (PR #50); the late-abort fix in review in PR #51 | Evidence pending: independent Runtime/test review; customer-scale workloads | Data/recording, to be named | M02.10 |
 
 ## M01.01 · Draft an offer someone can evaluate
 
@@ -1426,6 +1426,15 @@ ACC-08; other operating systems (the memory measurements and the Linux-only test
 Recorded 16 December 2026 against `main` at `a9ee98e`, the PR #49 merge. Its `main` CI run
 49888961616 passed all six jobs. No other pull request was open.
 
+**Integration.** [PR #50](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/50) was merged as `a252d9b` on 17 December 2026 with its head at `e43e946`,
+before the late-abort fix below; its `main` CI run 50023736299 passed all six jobs. The fix, its
+review's changes and the checks recorded for them (the *final tree* results, and the rows from
+*Late-record fix* on) are in the follow-up [PR #51](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/51), in review. Below, items marked
+*(PR #51)* are in that pull request, not on `main`: there `exchange_memory` has its first five tests,
+`mcap_memory` has no bisection, `memory.py` tolerates an abort within 3 MiB of a start-up floor,
+the importer has no probes and `record inspect` prints a null digest for a projection refused for
+memory.
+
 **Scope.** High risk: untrusted input, resources and an interchange claim; 40% of the effort was
 reserved for verification. Extend the existing independent fixture and memory checks to
 representative raw and compressed chunks, several channels and encodings, schemas, and separate log
@@ -1444,7 +1453,7 @@ every success and refusal; no silent message loss. Customer scale stays pending 
   generator's own record of their contents. `generate.py --memory` adds representative 8 and
   128 MiB workloads (LZ4, raw, Zstandard), a 32 MiB incompressible LZ4 workload, 200,000 tiny
   messages, a file whose one message index fills the record cap, a file whose largest record (a
-  1.8 MB raw chunk) comes last, and corrupt, truncated and bad-length copies, with each workload's
+  1.8 MB raw chunk) comes last *(PR #51)*, and corrupt, truncated and bad-length copies, with each workload's
   count, per-channel counts and digest.
 - `neuradix-record` tests: `exchange` (12 cases, each in a child with a deadline, and the child's
   entry point: contents field by field and by digest; exact limits checked against the test's own
@@ -1452,16 +1461,17 @@ every success and refusal; no silent message loss. Customer scale stays pending 
   accepted flip changing a message; malformed lengths inside chunks, LZ4 advertised sizes and
   oversized record lengths; chunk removal; dense message indexes; unsupported compression; the
   round trip; a failed import; a failed sink at every byte), `exchange_memory` (15 with a budgeted
-  global allocator: the five reservation and peak tests, eight late cases that sweep the room left
-  before work with no fallible path, each run in a child, one header declaring the whole record
-  cap, and the child's entry point) and
+  global allocator: the five reservation and peak tests; *(PR #51)* eight late cases that sweep the
+  room left before work with no fallible path, each run in a child, one header declaring the whole
+  record cap, and the child's entry point) and
   a unit test of the liblz4 mapping. `neuradix-cli:mcap_memory` (Linux): six commands just under
-  and just over the default retained cap against declared budgets, an address-space sweep and a
-  bisection of `record inspect`.
+  and just over the default retained cap against declared budgets, an address-space sweep and
+  *(PR #51)* a bisection of `record inspect` that requires a refusal's exact message.
 - Harnesses: `memory.py` rewritten (every representative-workload success checked against the
   generator's digest and every CLI success by its record and per-channel counts, named
-  refusals, address-space sweeps of the importer and the CLI from their measured floors (the
-  CLI's from `record inspect`) in which an abort at any cap fails, one evidence line); `verify_export.py` extended (the representative round trip, 440 sink limits
+  refusals, address-space sweeps of the importer and the CLI from their measured floors in which
+  *(PR #51)* an abort at any cap fails and the CLI's floor is taken from `record inspect`, one
+  evidence line); `verify_export.py` extended (the representative round trip, 440 sink limits
   (438 partial files, all rejected), a 128 MiB round trip with failures and an output cap, and `record export` of a natively
   written recording checked against the documented mapping). The two examples gained the modes
   they drive.
@@ -1470,7 +1480,7 @@ every success and refusal; no silent message loss. Customer scale stays pending 
   being parsed, and no longer charged 128 bytes per entry. A record over the record cap is the
   `record bytes` import limit. The archive's payload and index copies and its message and auxiliary
   lists, a decoded LZ4 chunk, a new schema's data and the projection's record list are reserved
-  fallibly, and liblz4's own allocation failure maps to the same `Io(OutOfMemory)`. The
+  fallibly, and liblz4's own allocation failure maps to the same `Io(OutOfMemory)`. *(PR #51)* The
   allocations with no fallible path are admitted first by a probe: the importer grows the vendor
   parser's read buffer itself, and probes before every record but a message (covering the vendor's
   parse and an LZ4 decoder), before a new schema's table entry and before the projection's
@@ -1479,8 +1489,9 @@ every success and refusal; no silent message loss. Customer scale stays pending 
   probed); see the note's residuals. An LZ4
   chunk advertising more than its blocks can hold is refused before its output is reserved, and a
   short one is malformed. A repeated schema is compared in place.
-- CLI: `record inspect` reports a legacy projection refused for memory as an error ("invalid
-  MCAP: … out of memory"), where it printed a null digest and succeeded.
+- CLI *(PR #51)*: `record inspect` reports a legacy projection refused for memory as an error
+  ("invalid MCAP: recording i/o error: out of memory", as when an import is refused for memory),
+  where it printed a null digest and succeeded.
 - CI: the *Legacy scalar recording migration regressions and bounded CLI* step runs `mcap_memory`;
   the fixture step runs `memory.py --cli` and the export step `verify_export.py --workloads --cli`,
   each under a timeout.
@@ -1489,9 +1500,11 @@ every success and refusal; no silent message loss. Customer scale stays pending 
   note's limits; the fixtures README; RFC-0021's evidence. M02.08 is now integrated on `main` at
   `a9ee98e` (PR #49): its follow-up CI, automated review and `main` CI are recorded above; the plan,
   the A06, A02 and A01 notes, RFC-0015, RFC-0021, RFC-0022 and the CLI specification say so; and the
-  capability register and README mark it integrated. M02.09 is not added to the capability register
-  or the README's current limits before integration. The merged-state inventory's counts are
-  unchanged: no package was added.
+  capability register and README mark it integrated. M02.09 is marked integrated at `a252d9b` in the
+  capability register and the README's current limits, with the late-abort fix in review in PR #51;
+  the plan, the import and native-read notes, the fixtures README and RFC-0021 say so, and the CLI
+  specification records `record inspect`'s refusal as in review. The merged-state inventory's counts are unchanged: no
+  package was added.
 
 **Rule 2.** The proposed reviewer, the Runtime/test role, owns A07, whose step M02.10 has not
 started, so no pending change of the reviewer's is altered.
@@ -1505,11 +1518,11 @@ started, so no pending change of the reviewer's is altered.
 | An LZ4 chunk advertising more than its blocks can hold, or decoding short, is malformed, not `Io(UnexpectedEof)` | Code that matched the I/O error | Match the malformed-input error |
 | A message index is no longer charged 128 bytes per entry: `retained_bytes()`, `accounted_bytes` and `record inspect`'s `retainedBytes` are lower for files with message indexes (92,818 to 85,138 for `representative-lz4`), and the retained cap admits more of them | Scripts that compare those figures | Expect the lower figure |
 | A refused allocation for a new schema's data, the archive's copies and lists, a decoded LZ4 chunk or the projection's record list is `Io(OutOfMemory)`, not an abort | Callers under memory limits | Handle the I/O error; small allocations can still abort |
-| The read buffer's growth, every record but a message, a new schema's table entry and the manifest parse are admitted by a probe first: a shortage is `Io(OutOfMemory)` where it aborted, and a probe asks for more than the work may use (up to about twice the largest record for the buffer), so an import that fitted with little room can now be refused | Callers under memory limits | Handle the I/O error; allow that address space |
-| `record inspect` on a Neuradix-profile file whose legacy projection is refused for memory fails (exit 1, "invalid MCAP: … out of memory"); it printed `"digest": null` and succeeded | Scripts that run `record inspect` under a memory limit | Treat it as a refusal |
-| A manifest with an unknown field is refused before its value tree is built; the outcome, `UnsupportedMcap`, is unchanged | None | None |
-| A record's declared length, up to the record cap, is made resident at its first read, before its bytes arrive (a 17-byte file declaring the 4 MiB default peaks at 4,276,274 live heap bytes); near a cap a truncated file can be `Io(OutOfMemory)` rather than truncated | Callers with memory budgets, or that match the truncation error | Budget the record cap per import; handle either error |
-| Peak RSS can be higher: streamed by about 1.2 to 1.4 MiB, depending on glibc's mmap threshold, and the CLI's `index-at-cap` query by about 600 KiB | Memory budgets set from earlier measurements | Re-measure, or keep a margin |
+| *(PR #51)* The read buffer's growth, every record but a message, a new schema's table entry and the manifest parse are admitted by a probe first: a shortage is `Io(OutOfMemory)` where it aborted, and a probe asks for more than the work may use (up to about twice the largest record for the buffer), so an import that fitted with little room can now be refused | Callers under memory limits | Handle the I/O error; allow that address space |
+| *(PR #51)* `record inspect` on a Neuradix-profile file whose legacy projection is refused for memory fails (exit 1, "invalid MCAP: recording i/o error: out of memory", as when an import is refused for memory); it printed `"digest": null` and succeeded | Scripts that run `record inspect` under a memory limit | Treat it as a refusal |
+| *(PR #51)* A manifest with an unknown field is refused before its value tree is built; the outcome, `UnsupportedMcap`, is unchanged | None | None |
+| *(PR #51)* A record's declared length, up to the record cap, is made resident at its first read, before its bytes arrive (a 17-byte file declaring the 4 MiB default peaks at 4,276,274 live heap bytes); near a cap a truncated file can be `Io(OutOfMemory)` rather than truncated | Callers with memory budgets, or that match the truncation error | Budget the record cap per import; handle either error |
+| *(PR #51)* Peak RSS can be higher: streamed by about 1.2 to 1.4 MiB, depending on glibc's mmap threshold, and the CLI's `index-at-cap` query by about 600 KiB | Memory budgets set from earlier measurements | Re-measure, or keep a margin |
 
 No stored data or no_std crate changes; within the limits, the CLI's only changes are the lower
 `retainedBytes` and, under a memory cap, `record inspect`'s refusal. Details are in the
@@ -1532,6 +1545,9 @@ row's *final tree* results are from that tree as committed.
 | Check | Command or method | Expected | Result | Reviewer |
 |---|---|---|---|---|
 | `main` CI after PR #49 | Actions API, run 49888961616 on `a9ee98e` | All jobs pass | PASS, six of six (also recorded under M02.08) | CI |
+| `main` CI after PR #50 | Actions API, run 50023736299 on `a252d9b` (push to `main`) | All jobs pass | PASS, six of six | CI |
+| CI on PR #50's head | Actions API: push run 49915807754 and pull-request run 49915818057 on `e43e946` (PR #50) | All six jobs pass | PASS: six of six in each run | CI |
+| Follow-up: CI on this branch | Actions API: push run 50030092914 and pull-request run 50030615490 on `028a9e9`, the late-abort fix (PR #51) | All six jobs pass | PASS: six of six in each run | CI |
 | Baseline on `a9ee98e` | The brief's commands in a separate worktree of `a9ee98e` | Pass | PASS: `import` 13, `mcap` 11, `writer` 11; both examples build; 643 workspace tests listed outside `neuradix-python` | Self |
 | Brief's commands | `cargo test --locked -p neuradix-record --test import --test mcap --test writer`; `cargo build --locked -p neuradix-record --example mcap_import_memory --example mcap_export` | Pass | PASS: `import` 13, `mcap` 11, `writer` 11, as on the baseline; both examples build | Self |
 | Fixtures regenerate | `generate.py --check --memory` with the pinned packages | Byte for byte | PASS: the committed fixtures and provenance match; the workloads and `expected.json` are written | Self |
@@ -1551,7 +1567,7 @@ row's *final tree* results are from that tree as committed.
 | Links, whitespace and privacy | A relative-link and anchor check over the 16 changed or new Markdown files; `git diff --check`; a trailing-space, tab and final-newline scan of the new files; a scan of the added lines for e-mail addresses, currency amounts, URLs outside the repository, personal names, credential assignments and customer terms | No broken link, no whitespace error, nothing private | PASS: 483 links, none broken; no whitespace error. Run again after the documentation review's fixes, over all 4,519 lines added since `a9ee98e`: the scan matched only the repository's own URLs, `$1` in a shell command, and the words "customer scale", "customer-scale", "customer system", "customer interview" and "customer terms". Final tree: 342 links in the five changed Markdown files, none broken; no whitespace error; the 1,149 lines added since `e43e946`, scanned after the last edit, matched only "customer scale", "customer-scale", "a password for `nobody`" and this row's own quotations of the earlier matches | Self |
 | Design critique | Two automated reviewers of the plan (completeness; feasibility) before implementation | Findings considered | PASS: applied before implementation: the detection claims split by CRC coverage, a streamed variant, the message-index cap, UI refusal evidence and its 96 MiB budget, a CLI sweep, liblz4 failures mapped, the Python reader in file order, the round-trip envelope, and harness robustness (`python -I`, last line of `time`) | Automated |
 | Automated adversarial review | Two reviewers on the working tree (library; tests, harnesses and CI), each followed by a verifier that tried to refute every finding | Every finding verified; only confirmed ones kept | PASS: 16 findings. Library: 4 confirmed and applied (high: the vendor parser expanded each message index into an uncharged vector, aborting under a cap; medium: schemas were copied infallibly before their charge; low: the abort exemption matched any allocation; an LZ4 size was reserved before it was checked), 1 confirmed in part (stale limits text, applied), and 1 refuted (impossible record lengths as malformed: MCAP lengths are u64 and records may be extended). The change for that one had been applied before its verifier ran, against the order intended, and was reverted. Tests: 9 confirmed and applied (CLI sweeps on a layout-dependent floor; `mcap_memory` accepting any error and any series abort; the window hiding a decoded-chunk regression, answered by the in-process test and documented; liblz4 coverage by layout, claim narrowed; child peaks floored at the parent's; the finish window checked against nothing; exact limits derived from Neuradix; CLI counts not per channel; the compressibility claim, with an incompressible workload added), 1 refuted (stale bad-length evidence, consistent after the revert) | Automated |
-| A late large record under a cap | An official-writer file of 600 messages of 60,000 bytes in raw chunks of about 120 KB (two messages each; the writer's chunk size set to 64 KiB), then 30 more in one 1.8 MB chunk (37.9 MB), through `mcap_import_memory archive` under `RLIMIT_AS` from 34 to 46 MiB; found by the documentation review and run again here | Success or an explicit refusal at every cap | FAIL: `OutOfMemory` at 34 to 38 MiB, abort at 39 MiB ("memory allocation of 262348 bytes failed") and 40 MiB (2,098,784 bytes), `OutOfMemory` at 41 and 42 MiB, success from 43 MiB. The vendor read buffer grows, infallibly, when a record is larger than any before it. Recorded as a residual with a proposed fix, then fixed before integration: see *Late-record fix* and the rows after it | Self |
+| A late large record under a cap | An official-writer file of 600 messages of 60,000 bytes in raw chunks of about 120 KB (two messages each; the writer's chunk size set to 64 KiB), then 30 more in one 1.8 MB chunk (37.9 MB), through `mcap_import_memory archive` under `RLIMIT_AS` from 34 to 46 MiB; found by the documentation review and run again here | Success or an explicit refusal at every cap | FAIL: `OutOfMemory` at 34 to 38 MiB, abort at 39 MiB ("memory allocation of 262348 bytes failed") and 40 MiB (2,098,784 bytes), `OutOfMemory` at 41 and 42 MiB, success from 43 MiB. The vendor read buffer grows, infallibly, when a record is larger than any before it. Recorded as a residual with a proposed fix; fixed after integration in the follow-up PR #51 (in review): see *Late-record fix* and the rows after it | Self |
 | Automated documentation-claims review | Two reviewers of the changed documents, docstrings and comments against the code and the evidence logs, each followed by a verifier that tried to refute every finding | Every finding verified before its fix | PASS: 25 findings. Progress record (10): 8 confirmed and applied (constrained memory called an explicit refusal; a new cargo test's tools missing from the tool note; a stale WP-A02 sentence; 438, not 440, rejected partial files; the CLI peak range; the next step's closing conditions; this table's review row; an exchange time with no log and a privacy scan made before the last edits), 1 in part (detection and memory wording in the plan and the steps table, applied), 1 refuted (the three rows without logs, which were run again with the same results). Qualification (15): 13 confirmed and applied (high: Statistics do not detect a changed message, and the official writer's default unchunked file has no CRC over its messages; medium: the 3 MiB window presented as a bound, reproduced above; the every-offset sink check uses Neuradix's own importer; the lower `retainedBytes` missing from the migration; an abort workload left out; infallible maps inside this crate; low: identical chunked round-trip outputs; the README's workload list; 142, not 145, MiB; the harness docstring; Zstandard refusal at its first chunk; the shared liblz4 codec; 440 sampled partial files in the README and the note, really 438), 2 refuted (the import note's over-cap sentence, a known leftover of the reverted change, fixed while the review ran; the `studio series` stdout check, refuted only because its fix was already in the tree). Against the order intended, two fixes were made before their verifiers ran: the stdout check (kept, since it only adds an assertion) and the WP-A02 sentence (confirmed) | Automated |
 | Check of the review's fixes | One reviewer of the fixes against the verdicts and the evidence, then a verifier | Every finding verified before its fix | PASS: 13 findings, 10 confirmed and 3 in part, none refuted, all applied after verification. Medium: the late-record file's chunks are about 120 KB (the 64 KiB was the writer's setting); missed occurrences of the digest and reject-mode corrections. Low: three M02.08 runs not digest-checked; tested versus untested fallible reservations; the review row's count; this row's order of fixes; the read buffer grows by doubling and can exceed the record cap; summary records have their own CRC; which workloads are swept; a stale docstring in `verify_export.py`; the sweep docstring and a test name (`an_archive_over_budget_is_refused_while_streaming_completes`); the PR description; a doubled word in the plan | Automated |
 | Late-record fix | `mcap_import_memory archive` under `RLIMIT_AS` at every MiB on the 37.9 MB file above and on `late-large-record`, and `neuradix -o json record inspect` on `late-large-record`, on `e43e946`, on the fix before its review and on the final tree | Success or an explicit refusal at every cap | PASS: on the final tree, the 37.9 MB file is refused at every cap from 8 to 42 MiB and succeeds from 43 MiB (on `e43e946` it aborted at 39 and 40 MiB). `late-large-record`: the importer is refused from its floor, 5 MiB, to 30 MiB and succeeds from 31 MiB (it aborted at 28 MiB, 1,050,144 bytes, and 29 MiB, 2,100,288 bytes); the CLI is refused from 11 to 36 MiB and succeeds from 37 MiB (it aborted at 34 and 35 MiB). The fix before its review gave the same outcomes | Self |
@@ -1562,6 +1578,8 @@ row's *final tree* results are from that tree as committed.
 | Model of the read buffer | A scratch model of the pinned `RwBuf`, `LinearReader` and `Vec` growth driven by the importer's `ReadBuffer`: three seeds of 4,000 random files and 2,400 targeted cases each | No reallocation beyond what was admitted | PASS: none; at most about 8 KiB (8,207 bytes) touched beyond the largest record; a 17-byte prefix declaring 64 MiB touches 67,112,994 bytes, the documented residual (run again with its output kept). A mutant inserting more than it admitted was caught. Growing in doubling steps, as the review proposed, was modelled too: a variant that held with a lower bound of 9 bytes since the last record raised the 16 MiB message index's streamed peak from 16.86 to 27.9 MB, failing that test, so it was not adopted. The mutant and the doubling variant's results are from the session's transcript, with no saved log | Self |
 | Automated review of the fix | Four reviewers (the read-buffer bound; parse paths; tests; harnesses and records), each followed by a verifier that tried to refute every finding | Every finding verified before its fix | PASS: 11 findings, 7 confirmed and 4 in part, none refuted. Confirmed and applied: an unknown manifest field's value tree exceeded the manifest probe; a new schema's table entry followed its copy unprobed; summary records with no parse estimate were not probed; the test module's claim that the probes' slack covers what remains infallible and the note's that a successful probe guarantees the work fits (both false; an abort was reproduced at a new schema's table entry after its copy); rooms within the probes' slack could not detect a small estimate (the late cases now sweep the room); the CLI's sweep floor taken from `--version`; the stale missing evidence here. In part: the read buffer is made resident at a record's declared length (documented, with the rejected alternative); `record inspect` reported a refused projection as a null digest (now an error); its rendering has no fallible path (pre-existing, a residual); a `__pycache__` left in the fixtures directory (deleted, never staged). The fixes were drafted in a separate worktree while the verifiers ran and applied after their verdicts | Automated |
 | Automated documentation review of the fix | Two reviewers of the changed records, notes and comments against the evidence logs and the code (progress record; notes and comments), each followed by a verifier that tried to refute every finding | Every finding verified before its fix | PASS: 28 findings, 17 confirmed, 9 in part and 2 refuted; all but the refuted applied after verification. Among them: 740, not 738, passes in the workspace log (two result lines interleaved); a malformed message's error text called covered by the slack; the CLI's `index-at-cap` remainder and the streamed mechanism stated beyond the evidence; the probe formula and the single step's advantage stated too broadly; a missing migration row for the read buffer made resident at the declared length; the mutation survivor left out of the note; and results without a saved log, answered by running again with output kept: the CLI mutant, the model, the ignored-test list, the claim inventory, the release sweep with each success's digest checked, and the late-record sweeps on the final tree. Refuted: the CLI mutant's 42 MiB, by its new log, and the late-record citations, which hold on the final tree | Automated |
+| One refusal message | After PR #50 merged: `record inspect`'s projection refusal now prints the `RecordError` itself, and the bisection asserts the whole message. `cargo test --locked -p neuradix-cli --test mcap_memory -- --nocapture` with `RUSTFLAGS="-D warnings"`, then again with the projection's earlier message restored | Pass; the restored message fails | PASS: refused under 44 MiB and complete under 45 MiB, 1 passed in 27.7 s; with the earlier message, failed at 42 MiB ("invalid MCAP: out of memory"). The whole `neuradix-cli` suite, clippy and fmt also passed before the assertion was added | Self |
+| Automated review of the integration record | Two reviewers of the records written after PR #50 merged (status against git and the Actions API; claims against the code and logs), each followed by a verifier that tried to refute every finding | Every finding verified before its fix | PASS: 12 findings, 8 distinct (four reported by both), 8 confirmed and 4 in part, none refuted; all applied after verification. Among them: the late-record row said the abort was fixed before integration (it was fixed after, in PR #51); the import note and fixtures README credited the fix to M02.09 as integrated; the Delivered list and migration rows did not mark what is only in PR #51; the README understated `main`'s near-floor aborts; the plan still listed M02.09's reader as remaining; the register's heading said *qualified* | Automated |
 | Independent Runtime/test review | Not yet requested | n/a | NOT RUN | Runtime/test |
 | Customer-scale workloads | Not observed | n/a | NOT RUN: pending, see below | Product owner |
 
@@ -1592,12 +1610,14 @@ qualification in WP-B04 and WP-B05. M02.07 is integrated, and its RFC-0018 amend
 Proposed; WP-A05 stays partial until the independent Runtime review, adoption of the amendment
 through design review, GPU limits, containment of processes that leave the leaf, other operating
 systems and deployment supervision with WP-B07. M02.08 is integrated, and its RFC-0015
-amendment is Proposed. M02.09 is built and in review; WP-A06 and ACC-08 stay partial until the
-independent Runtime/test review of M02.08 and M02.09, adoption of the amendment through design
+amendment is Proposed. M02.09 is integrated (PR #50, `a252d9b`), and its late-abort fix is in
+review (PR #51); WP-A06 and ACC-08 stay partial until the
+independent Runtime/test review of M02.08, M02.09 and that fix, adoption of the amendment through design
 review, customer-scale workloads from the M01 product owner, a points cap or streamed report for
 `studio series`, release builds and other operating systems, and the broader interchange and scale qualification that the M01 record leaves to ACC-08
-with WP-C06. Once M02.09 is integrated, record
-its `main` CI and mark it in the capability register and the README's current limits. The next step
+with WP-C06. Once PR #51 merges, record
+its `main` CI and mark the fix in the capability register, the README's current limits and the CLI
+specification. The next step
 is **M02.10 · WP-A07 · Distinguish verification and execution**: inspect
 `crates/runtime/src/replay.rs` and `crates/cli/src/app/record.rs`; preserve replay run digest
 semantics; document the three operations clearly; expose one pinned program regression through

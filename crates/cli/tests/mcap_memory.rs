@@ -358,6 +358,7 @@ fn ui_queries_over_mcap_stay_within_their_budgets() {
     let first = &outcomes[inspect];
     assert_eq!(first[0], "16 MiB: out of memory");
     assert_eq!(first[first.len() - 1], "256 MiB: ok");
+    // A refused projection and a refused import give the same message.
     let (mut refused, mut complete) = (16u64, 256u64);
     while complete - refused > 1 {
         let mid = (refused + complete) / 2;
@@ -369,9 +370,9 @@ fn ui_queries_over_mcap_stay_within_their_budgets() {
             }
             1 => {
                 let error = ParsedEnvelope::parse(&stdout).unwrap().errors.join("; ");
-                assert!(
-                    error.contains("out of memory"),
-                    "{inspect} {mid} MiB: {error}"
+                assert_eq!(
+                    error, "invalid MCAP: recording i/o error: out of memory",
+                    "{inspect} {mid} MiB"
                 );
                 refused = mid;
             }

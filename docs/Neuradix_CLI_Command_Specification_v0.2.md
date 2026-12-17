@@ -75,6 +75,12 @@ policy:
 
 See the [native read evidence](implementation/WP-A06-Bounded-Native-Read.md).
 
+In review (M02.09 late-abort fix, [PR #51](https://github.com/KevinBusuttil/neuradix-robotics-platform/pull/51)): `record inspect` of an MCAP file whose legacy
+projection is refused for memory exits 1 with ``invalid MCAP: recording i/o error: out of memory``,
+the message of an import refused for memory; on `main` it prints `"digest": null` and succeeds. With
+the change, a null digest means only that the archive cannot be projected. See the
+[MCAP exchange qualification](implementation/WP-A06-MCAP-Exchange-Qualification.md#library-changes-and-migration).
+
 Main also includes `version`, `doctor`, `contract validate|inspect|hash`,
 `record inspect`, `explain command --at <ns>`, `graph validate [--contracts <dir>]`,
 `record export` for the experimental MCAP subset and

@@ -46,8 +46,9 @@ representative workloads (`rep-lz4-8mib`, `rep-lz4-128mib`, `rep-raw-128mib`,
 own SHAKE-256 stream), 200,000 tiny messages in one channel (`dense-lz4`), a file
 built with `struct` whose one message index fills the importer example's 2 MiB
 record cap (`index-at-cap`), a file built with `struct` whose largest record, a
-1.8 MB raw chunk, comes last (`late-large-record`), corrupt, truncated and
-bad-length copies of `rep-lz4-128mib`, and `expected.json` with each
+1.8 MB raw chunk, comes last (`late-large-record`, added by the M02.09 late-abort
+fix, PR #51), corrupt, truncated and bad-length copies of `rep-lz4-128mib`, and
+`expected.json` with each
 workload's message count, per-channel counts and digest. `memory.py` measures the
 importing child using Linux `/usr/bin/time`, excluding fixture generation. Each
 child has a 30-second timeout; the CI wrapper adds an outer timeout. Budgets: 64 MiB
@@ -63,7 +64,7 @@ measures the CLI's MCAP queries. From each binary's measured floor (the importer
 start-up floor; for the CLI, the floor of `record inspect`, the command swept, which
 can need more than `--version`), every sampled cap must end in a correct success or
 an explicit out-of-memory refusal; an abort at any cap fails. Before the importer admitted
-its late allocations (M02.09), aborts within 3 MiB of the floor were tolerated,
+its late allocations (the M02.09 late-abort fix, PR #51, in review), aborts within 3 MiB of the floor were tolerated,
 and `late-large-record` aborted far above it. The sweeps cover these workloads
 at the sampled caps, not every file. See the
 [A06 evidence](../../../../docs/implementation/WP-A06-Bounded-MCAP-Import.md) and the
